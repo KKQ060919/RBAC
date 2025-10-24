@@ -1,0 +1,18 @@
+﻿================================================================================
+访问说明：要看预览效果需要建立个站点。假设你本地的站点(127.0.0.1)根目录在 D:/web
+那么请将LayuiAdmin2020.zip解压到D:/web，即该目录下有以下文件：
+D:/web/
+      layim_v3.9.1
+      layuiadmin_iframe版_v2020.8.2_std
+      layuiadmin_单页版_v2020.8.2_pro
+      文档
+      说明.txt
+
+那么：
+
+单页版访问预览：  http://127.0.0.1/layuiadmin_单页版_v2020.8.2_pro/start/
+iframe版访问预览：http://127.0.0.1/layuiadmin_iframe版_v2020.8.2_std/dist/views/
+layim访问预览：   http://127.0.0.1/layim_v3.9.1/示例/
+
+
+其他注意：如果是tomcat建立的虚拟目录，请遵循tomcat的运行机制。

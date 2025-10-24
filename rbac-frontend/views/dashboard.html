@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>仪表板</title>
+  <meta name="renderer" content="webkit">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=0">
+  <link rel="stylesheet" href="/assets/layui/css/layui.css" media="all">
+</head>
+<body>
+
+<div class="layui-fluid">
+  <div class="layui-row layui-col-space15">
+    
+    <!-- 统计卡片 -->
+    <div class="layui-col-md3">
+      <div class="layui-card">
+        <div class="layui-card-header">
+          <i class="layui-icon layui-icon-user"></i> 用户总数
+        </div>
+        <div class="layui-card-body">
+          <h1 style="color: #1E9FFF; margin: 0;" id="user-count">0</h1>
+        </div>
+      </div>
+    </div>
+    
+    <div class="layui-col-md3">
+      <div class="layui-card">
+        <div class="layui-card-header">
+          <i class="layui-icon layui-icon-group"></i> 角色总数
+        </div>
+        <div class="layui-card-body">
+          <h1 style="color: #FFB800; margin: 0;" id="role-count">0</h1>
+        </div>
+      </div>
+    </div>
+    
+    <div class="layui-col-md3">
+      <div class="layui-card">
+        <div class="layui-card-header">
+          <i class="layui-icon layui-icon-auz"></i> 权限总数
+        </div>
+        <div class="layui-card-body">
+          <h1 style="color: #FF5722; margin: 0;" id="permission-count">0</h1>
+        </div>
+      </div>
+    </div>
+    
+    <div class="layui-col-md3">
+      <div class="layui-card">
+        <div class="layui-card-header">
+          <i class="layui-icon layui-icon-online"></i> 在线用户
+        </div>
+        <div class="layui-card-body">
+          <h1 style="color: #5FB878; margin: 0;" id="online-count">1</h1>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <div class="layui-row layui-col-space15" style="margin-top: 15px;">
+    
+    <!-- 快速操作 -->
+    <div class="layui-col-md6">
+      <div class="layui-card">
+        <div class="layui-card-header">
+          <i class="layui-icon layui-icon-tabs"></i> 快速操作
+        </div>
+        <div class="layui-card-body">
+          <div class="layui-row layui-col-space10">
+            <div class="layui-col-xs6">
+              <button class="layui-btn layui-btn-fluid" onclick="quickAction('user/list')">
+                <i class="layui-icon layui-icon-user"></i> 用户管理
+              </button>
+            </div>
+            <div class="layui-col-xs6">
+              <button class="layui-btn layui-btn-fluid layui-btn-warm" onclick="quickAction('role/list')">
+                <i class="layui-icon layui-icon-group"></i> 角色管理
+              </button>
+            </div>
+          </div>
+          <div class="layui-row layui-col-space10" style="margin-top: 10px;">
+            <div class="layui-col-xs6">
+              <button class="layui-btn layui-btn-fluid layui-btn-danger" onclick="quickAction('permission/list')">
+                <i class="layui-icon layui-icon-auz"></i> 权限管理
+              </button>
+            </div>
+            <div class="layui-col-xs6">
+              <button class="layui-btn layui-btn-fluid layui-btn-normal" onclick="quickAction('menu/list')">
+                <i class="layui-icon layui-icon-menu-fill"></i> 菜单管理
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 系统信息 -->
+    <div class="layui-col-md6">
+      <div class="layui-card">
+        <div class="layui-card-header">
+          <i class="layui-icon layui-icon-engine"></i> 系统信息
+        </div>
+        <div class="layui-card-body">
+          <table class="layui-table" lay-size="sm">
+            <tbody>
+              <tr>
+                <td>系统名称</td>
+                <td>RBAC权限管理系统</td>
+              </tr>
+              <tr>
+                <td>系统版本</td>
+                <td>1.0.0</td>
+              </tr>
+              <tr>
+                <td>开发框架</td>
+                <td>LayUI</td>
+              </tr>
+              <tr>
+                <td>当前用户</td>
+                <td id="current-user">--</td>
+              </tr>
+              <tr>
+                <td>用户角色</td>
+                <td id="current-role">--</td>
+              </tr>
+              <tr>
+                <td>登录时间</td>
+                <td id="login-time">--</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <div class="layui-row layui-col-space15" style="margin-top: 15px;">
+    
+    <!-- 最近登录 -->
+    <div class="layui-col-md12">
+      <div class="layui-card">
+        <div class="layui-card-header">
+          <i class="layui-icon layui-icon-list"></i> 最近登录记录
+        </div>
+        <div class="layui-card-body">
+          <table class="layui-table" lay-size="sm" id="recent-logins">
+            <thead>
+              <tr>
+                <th>用户名</th>
+                <th>姓名</th>
+                <th>登录时间</th>
+                <th>IP地址</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- 动态生成 -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+</div>
+
+<script src="/assets/layui/layui.js"></script>
+<script src="/data/config.js"></script>
+<script src="/data/mock-data.js"></script>
+<script src="/js/rbac-auth.js"></script>
+
+<script>
+layui.use(['layer'], function(){
+  var $ = layui.$
+  ,layer = layui.layer;
+  
+  // 初始化数据
+  function initData() {
+    // 统计数据
+    $('#user-count').text(MockData.users.length);
+    $('#role-count').text(MockData.roles.length);
+    $('#permission-count').text(MockData.permissions.length);
+    
+    // 用户信息
+    var user = RBACAuth.getCurrentUser();
+    if (user) {
+      $('#current-user').text(user.name);
+      $('#current-role').text(user.role);
+      $('#login-time').text(user.loginTime);
+    }
+    
+    // 最近登录记录
+    var recentHtml = '';
+    var loginRecords = [
+      { username: 'admin', name: '超级管理员', loginTime: '2024-10-24 09:00:00', ip: '192.168.1.100', status: '在线' },
+      { username: 'manager', name: '系统管理员', loginTime: '2024-10-24 08:30:00', ip: '192.168.1.101', status: '离线' },
+      { username: 'zhangsan', name: '张三', loginTime: '2024-10-24 08:00:00', ip: '192.168.1.102', status: '离线' },
+      { username: 'lisi', name: '李四', loginTime: '2024-10-23 16:30:00', ip: '192.168.1.103', status: '离线' },
+      { username: 'wangwu', name: '王五', loginTime: '2024-10-22 14:15:00', ip: '192.168.1.104', status: '离线' }
+    ];
+    
+    loginRecords.forEach(function(record) {
+      var statusClass = record.status === '在线' ? 'layui-bg-green' : 'layui-bg-gray';
+      recentHtml += '<tr>'
+                 + '<td>' + record.username + '</td>'
+                 + '<td>' + record.name + '</td>'
+                 + '<td>' + record.loginTime + '</td>'
+                 + '<td>' + record.ip + '</td>'
+                 + '<td><span class="layui-badge ' + statusClass + '">' + record.status + '</span></td>'
+                 + '</tr>';
+    });
+    
+    $('#recent-logins tbody').html(recentHtml);
+  }
+  
+  // 快速操作
+  window.quickAction = function(href) {
+    // 检查权限
+    if (!RBACAuth.checkPagePermission(href)) {
+      return;
+    }
+    
+    // 通知父页面打开对应页面
+    if (parent && parent.layui && parent.layui.admin) {
+      parent.postMessage({
+        type: 'openTab',
+        href: href
+      }, '*');
+    } else {
+      layer.msg('正在跳转到 ' + href);
+    }
+  };
+  
+  // 初始化
+  initData();
+  
+  // 欢迎消息
+  var user = RBACAuth.getCurrentUser();
+  if (user) {
+    var hour = new Date().getHours();
+    var greeting = hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
+    layer.msg(greeting + '，' + user.name + '！', {icon: 1});
+  }
+});
+
+// 监听父页面消息
+window.addEventListener('message', function(e) {
+  // 可以在这里处理来自父页面的消息
+});
+</script>
+
+</body>
+</html>

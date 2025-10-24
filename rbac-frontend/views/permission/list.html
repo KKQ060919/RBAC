@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>权限管理</title>
+  <meta name="renderer" content="webkit">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=0">
+  <link rel="stylesheet" href="../../assets/layui/css/layui.css" media="all">
+</head>
+<body>
+
+<div class="layui-fluid">
+  
+  <!-- 搜索条件 -->
+  <div class="layui-card">
+    <div class="layui-card-body">
+      <div class="layui-form layui-row layui-col-space10" lay-filter="search-form">
+        <div class="layui-col-md3">
+          <input type="text" name="name" placeholder="权限名称" autocomplete="off" class="layui-input">
+        </div>
+        <div class="layui-col-md3">
+          <input type="text" name="code" placeholder="权限代码" autocomplete="off" class="layui-input">
+        </div>
+        <div class="layui-col-md3">
+          <select name="type">
+            <option value="">权限类型</option>
+            <option value="menu">菜单</option>
+            <option value="button">按钮</option>
+          </select>
+        </div>
+        <div class="layui-col-md3">
+          <button class="layui-btn" lay-submit lay-filter="search">
+            <i class="layui-icon layui-icon-search"></i> 搜索
+          </button>
+          <button type="reset" class="layui-btn layui-btn-primary">重置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <!-- 数据表格 -->
+  <div class="layui-card">
+    <div class="layui-card-header" style="position: relative; overflow: hidden;">
+      <h3 style="float: left; margin: 0; line-height: 38px;">权限列表</h3>
+      <div style="float: right;">
+        <button class="layui-btn layui-btn-sm" id="add-permission">
+          <i class="layui-icon layui-icon-add-1"></i> 新增权限
+        </button>
+        <button class="layui-btn layui-btn-sm layui-btn-warm" id="expand-all">
+          <i class="layui-icon layui-icon-spread-left"></i> 展开全部
+        </button>
+        <button class="layui-btn layui-btn-sm layui-btn-primary" id="fold-all">
+          <i class="layui-icon layui-icon-shrink-right"></i> 收起全部
+        </button>
+      </div>
+    </div>
+    <div class="layui-card-body">
+      <table class="layui-hide" id="permission-table" lay-filter="permission-table"></table>
+    </div>
+  </div>
+</div>
+
+<!-- 表格操作按钮模板 -->
+<script type="text/html" id="table-toolbar">
+  <a class="layui-btn layui-btn-xs" lay-event="edit">编辑</a>
+  <a class="layui-btn layui-btn-warm layui-btn-xs" lay-event="addChild">添加子权限</a>
+  <a class="layui-btn layui-btn-danger layui-btn-xs" lay-event="del">删除</a>
+</script>
+
+<!-- 权限类型模板 -->
+<script type="text/html" id="type-tpl">
+  {{# if(d.type === 'menu'){ }}
+    <span class="layui-badge layui-bg-blue">菜单</span>
+  {{# } else if(d.type === 'button'){ }}
+    <span class="layui-badge layui-bg-orange">按钮</span>
+  {{# } }}
+</script>
+
+<!-- 状态模板 -->
+<script type="text/html" id="status-tpl">
+  {{# if(d.status === 1){ }}
+    <span class="layui-badge layui-bg-green">启用</span>
+  {{# } else { }}
+    <span class="layui-badge layui-bg-gray">禁用</span>
+  {{# } }}
+</script>
+
+<!-- 权限编辑弹窗 -->
+<div id="permission-form" style="display: none; padding: 20px;">
+  <form class="layui-form" lay-filter="permission-form">
+    <input type="hidden" name="id">
+    <input type="hidden" name="parentId" value="0">
+    
+    <div class="layui-form-item">
+      <label class="layui-form-label">上级权限</label>
+      <div class="layui-input-block">
+        <select name="parentSelect" lay-search>
+          <option value="0">顶级权限</option>
+        </select>
+      </div>
+    </div>
+    
+    <div class="layui-form-item">
+      <label class="layui-form-label">权限名称 <span style="color: red;">*</span></label>
+      <div class="layui-input-block">
+        <input type="text" name="name" lay-verify="required" placeholder="请输入权限名称" autocomplete="off" class="layui-input">
+      </div>
+    </div>
+    
+    <div class="layui-form-item">
+      <label class="layui-form-label">权限代码 <span style="color: red;">*</span></label>
+      <div class="layui-input-block">
+        <input type="text" name="code" lay-verify="required" placeholder="如：user:list" autocomplete="off" class="layui-input">
+      </div>
+    </div>
+    
+    <div class="layui-row layui-col-space10">
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
+          <label class="layui-form-label">权限类型</label>
+          <div class="layui-input-block">
+            <select name="type">
+              <option value="menu">菜单</option>
+              <option value="button">按钮</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
+          <label class="layui-form-label">排序</label>
+          <div class="layui-input-block">
+            <input type="number" name="sort" placeholder="数字越小越靠前" autocomplete="off" class="layui-input" value="1">
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="layui-form-item">
+      <label class="layui-form-label">状态</label>
+      <div class="layui-input-block">
+        <input type="radio" name="status" value="1" title="启用" checked>
+        <input type="radio" name="status" value="0" title="禁用">
+      </div>
+    </div>
+    
+    <div class="layui-form-item layui-hide">
+      <div class="layui-input-block">
+        <button class="layui-btn" lay-submit lay-filter="permission-submit">确认保存</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<script src="../../assets/layui/layui.js"></script>
+<script src="../../data/config.js"></script>
+<script src="../../data/mock-data.js"></script>
+<script src="../../js/rbac-auth.js"></script>
+
+<script>
+layui.use(['table', 'form', 'layer'], function(){
+  var $ = layui.$
+  ,table = layui.table
+  ,form = layui.form
+  ,layer = layui.layer;
+  
+  // 检查权限
+  console.log('权限页面 - 开始权限检查');
+  var hasPermission = RBACAuth.hasPermission('permission:manage');
+  console.log('权限页面 - 权限检查结果:', hasPermission);
+  
+  if (!hasPermission) {
+    layer.msg('您没有访问该页面的权限', {icon: 2});
+    return;
+  }
+  
+  // 权限数据（模拟数据）
+  console.log('权限页面 - MockData对象:', MockData);
+  var permissionData = MockData.permissions;
+  console.log('权限页面 - 权限数据:', permissionData);
+  
+  // 构建树形数据
+  function buildTreeData(data) {
+    var treeData = [];
+    
+    // 获取顶级权限
+    var topPermissions = data.filter(function(p) {
+      return p.parentId === 0;
+    });
+    
+    topPermissions.forEach(function(topPerm) {
+      var node = Object.assign({}, topPerm);
+      node.children = getChildren(data, topPerm.id);
+      treeData.push(node);
+    });
+    
+    return treeData;
+  }
+  
+  // 递归获取子权限
+  function getChildren(data, parentId) {
+    var children = [];
+    var childPermissions = data.filter(function(p) {
+      return p.parentId === parentId;
+    });
+    
+    childPermissions.forEach(function(childPerm) {
+      var node = Object.assign({}, childPerm);
+      node.children = getChildren(data, childPerm.id);
+      children.push(node);
+    });
+    
+    return children;
+  }
+  
+  // 渲染表格
+  var treeData = buildTreeData(permissionData);
+  console.log('权限页面 - 构建的树形数据:', treeData);
+  
+  table.render({
+    elem: '#permission-table'
+    ,id: 'permission-table'
+    ,data: treeData
+    ,cols: [[
+      {field: 'id', title: 'ID', width: 80}
+      ,{field: 'name', title: '权限名称', width: 200}
+      ,{field: 'code', title: '权限代码', width: 200}
+      ,{field: 'type', title: '类型', width: 100, templet: '#type-tpl'}
+      ,{field: 'sort', title: '排序', width: 80}
+      ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
+      ,{title: '操作', width: 250, align: 'center', toolbar: '#table-toolbar'}
+    ]]
+    ,page: false
+    ,loading: true
+  });
+  
+  // 初始化上级权限选项
+  function initParentOptions(excludeId) {
+    var options = '<option value="0">顶级权限</option>';
+    
+    function addOptions(data, level) {
+      data.forEach(function(item) {
+        if (item.id !== excludeId && item.type === 'menu') {
+          var prefix = '';
+          for (var i = 0; i < level; i++) {
+            prefix += '　　';
+          }
+          options += '<option value="' + item.id + '">' + prefix + item.name + '</option>';
+          
+          if (item.children && item.children.length > 0) {
+            addOptions(item.children, level + 1);
+          }
+        }
+      });
+    }
+    
+    addOptions(treeData, 0);
+    $('select[name="parentSelect"]').html(options);
+    form.render('select');
+  }
+  
+  // 搜索
+  form.on('submit(search)', function(data){
+    var field = data.field;
+    
+    // 过滤数据
+    var filteredData = permissionData.filter(function(item) {
+      var match = true;
+      
+      if (field.name && item.name.indexOf(field.name) === -1) {
+        match = false;
+      }
+      if (field.code && item.code.indexOf(field.code) === -1) {
+        match = false;
+      }
+      if (field.type && item.type !== field.type) {
+        match = false;
+      }
+      
+      return match;
+    });
+    
+    // 重新构建树形数据
+    var newTreeData = buildTreeData(filteredData);
+    
+    // 重新渲染表格
+    table.reload('permission-table', {
+      data: newTreeData
+    });
+    
+    return false;
+  });
+  
+  // 新增权限
+  $('#add-permission').on('click', function(){
+    initParentOptions();
+    
+    layer.open({
+      type: 1,
+      title: '新增权限',
+      content: $('#permission-form'),
+      area: ['500px', '450px'],
+      success: function(){
+        form.val('permission-form', {});
+        form.render();
+      }
+    });
+  });
+  
+  // 展开全部
+  $('#expand-all').on('click', function(){
+    // 这里需要实现展开逻辑，layui的table暂时不支持，可以考虑使用treetable组件
+    layer.msg('展开功能需要升级到treetable组件', {icon: 3});
+  });
+  
+  // 收起全部
+  $('#fold-all').on('click', function(){
+    layer.msg('收起功能需要升级到treetable组件', {icon: 3});
+  });
+  
+  // 表格工具栏事件
+  table.on('tool(permission-table)', function(obj){
+    var data = obj.data;
+    
+    if(obj.event === 'edit'){
+      initParentOptions(data.id);
+      
+      layer.open({
+        type: 1,
+        title: '编辑权限',
+        content: $('#permission-form'),
+        area: ['500px', '450px'],
+        success: function(){
+          form.val('permission-form', {
+            id: data.id,
+            parentSelect: data.parentId,
+            name: data.name,
+            code: data.code,
+            type: data.type,
+            sort: data.sort,
+            status: data.status
+          });
+          form.render();
+        }
+      });
+    } else if(obj.event === 'addChild'){
+      initParentOptions();
+      
+      layer.open({
+        type: 1,
+        title: '添加子权限',
+        content: $('#permission-form'),
+        area: ['500px', '450px'],
+        success: function(){
+          form.val('permission-form', {
+            parentSelect: data.id
+          });
+          form.render();
+        }
+      });
+    } else if(obj.event === 'del'){
+      layer.confirm('确定删除该权限？删除后其子权限也将被删除！', function(index){
+        // 递归删除权限及其子权限
+        function deletePermission(id) {
+          var children = permissionData.filter(p => p.parentId === id);
+          children.forEach(function(child) {
+            deletePermission(child.id);
+          });
+          
+          var idx = permissionData.findIndex(p => p.id === id);
+          if (idx > -1) {
+            permissionData.splice(idx, 1);
+          }
+        }
+        
+        deletePermission(data.id);
+        
+        // 重新构建并渲染表格
+        var newTreeData = buildTreeData(permissionData);
+        table.reload('permission-table', {
+          data: newTreeData
+        });
+        
+        layer.close(index);
+        layer.msg('删除成功');
+      });
+    }
+  });
+  
+  // 表单提交
+  form.on('submit(permission-submit)', function(data){
+    var field = data.field;
+    
+    if (field.id) {
+      // 编辑权限
+      var permission = permissionData.find(p => p.id == field.id);
+      if (permission) {
+        Object.assign(permission, {
+          parentId: parseInt(field.parentSelect),
+          name: field.name,
+          code: field.code,
+          type: field.type,
+          sort: parseInt(field.sort),
+          status: parseInt(field.status)
+        });
+      }
+      
+      layer.msg('权限信息修改成功');
+    } else {
+      // 新增权限
+      var newPermission = {
+        id: permissionData.length > 0 ? Math.max(...permissionData.map(p => p.id)) + 1 : 1,
+        parentId: parseInt(field.parentSelect),
+        name: field.name,
+        code: field.code,
+        type: field.type,
+        sort: parseInt(field.sort),
+        status: parseInt(field.status)
+      };
+      
+      permissionData.push(newPermission);
+      layer.msg('权限添加成功');
+    }
+    
+    // 重新构建并渲染表格
+    var newTreeData = buildTreeData(permissionData);
+    table.reload('permission-table', {
+      data: newTreeData
+    });
+    
+    layer.closeAll();
+    return false;
+  });
+  
+  // 表单渲染
+  form.render();
+});
+</script>
+
+</body>
+</html>

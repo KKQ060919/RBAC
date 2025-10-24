@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>用户管理</title>
+  <meta name="renderer" content="webkit">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=0">
+  <link rel="stylesheet" href="../../assets/layui/css/layui.css" media="all">
+</head>
+<body>
+
+<div class="layui-fluid">
+  
+  <!-- 搜索条件 -->
+  <div class="layui-card">
+    <div class="layui-card-body">
+      <div class="layui-form layui-row layui-col-space10" lay-filter="search-form">
+        <div class="layui-col-md3">
+          <input type="text" name="username" placeholder="用户名" autocomplete="off" class="layui-input">
+        </div>
+        <div class="layui-col-md3">
+          <input type="text" name="name" placeholder="姓名" autocomplete="off" class="layui-input">
+        </div>
+        <div class="layui-col-md3">
+          <select name="status">
+            <option value="">状态</option>
+            <option value="1">启用</option>
+            <option value="0">禁用</option>
+          </select>
+        </div>
+        <div class="layui-col-md3">
+          <button class="layui-btn" lay-submit lay-filter="search">
+            <i class="layui-icon layui-icon-search"></i> 搜索
+          </button>
+          <button type="reset" class="layui-btn layui-btn-primary">重置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <!-- 数据表格 -->
+  <div class="layui-card">
+    <div class="layui-card-header" style="position: relative; overflow: hidden;">
+      <h3 style="float: left; margin: 0; line-height: 38px;">用户列表</h3>
+      <div style="float: right;">
+        <button class="layui-btn layui-btn-sm" id="add-user">
+          <i class="layui-icon layui-icon-add-1"></i> 新增用户
+        </button>
+        <button class="layui-btn layui-btn-sm layui-btn-danger" id="batch-delete">
+          <i class="layui-icon layui-icon-delete"></i> 批量删除
+        </button>
+        <button class="layui-btn layui-btn-sm layui-btn-warm" id="export-data">
+          <i class="layui-icon layui-icon-export"></i> 导出
+        </button>
+      </div>
+    </div>
+    <div class="layui-card-body">
+      <table class="layui-hide" id="user-table" lay-filter="user-table"></table>
+    </div>
+  </div>
+</div>
+
+<!-- 表格操作按钮模板 -->
+<script type="text/html" id="table-toolbar">
+  <a class="layui-btn layui-btn-xs" lay-event="edit">编辑</a>
+  <a class="layui-btn layui-btn-danger layui-btn-xs" lay-event="del">删除</a>
+  <a class="layui-btn layui-btn-normal layui-btn-xs" lay-event="resetPwd">重置密码</a>
+</script>
+
+<!-- 状态列模板 -->
+<script type="text/html" id="status-tpl">
+  <input type="checkbox" name="status" value="{{d.id}}" lay-skin="switch" lay-text="启用|禁用" lay-filter="status-switch" {{ d.status == 1 ? 'checked' : '' }}>
+</script>
+
+<!-- 用户编辑弹窗 -->
+<div id="user-form" style="display: none; padding: 20px;">
+  <form class="layui-form" lay-filter="user-form">
+    <input type="hidden" name="id">
+    
+    <div class="layui-row layui-col-space10">
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
+          <label class="layui-form-label">用户名 <span style="color: red;">*</span></label>
+          <div class="layui-input-block">
+            <input type="text" name="username" lay-verify="required" placeholder="请输入用户名" autocomplete="off" class="layui-input">
+          </div>
+        </div>
+      </div>
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
+          <label class="layui-form-label">姓名 <span style="color: red;">*</span></label>
+          <div class="layui-input-block">
+            <input type="text" name="name" lay-verify="required" placeholder="请输入姓名" autocomplete="off" class="layui-input">
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="layui-row layui-col-space10">
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
+          <label class="layui-form-label">邮箱</label>
+          <div class="layui-input-block">
+            <input type="email" name="email" lay-verify="email" placeholder="请输入邮箱" autocomplete="off" class="layui-input">
+          </div>
+        </div>
+      </div>
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
+          <label class="layui-form-label">手机号</label>
+          <div class="layui-input-block">
+            <input type="tel" name="phone" lay-verify="phone" placeholder="请输入手机号" autocomplete="off" class="layui-input">
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="layui-row layui-col-space10">
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
+          <label class="layui-form-label">角色 <span style="color: red;">*</span></label>
+          <div class="layui-input-block">
+            <select name="roleIds" lay-verify="required" lay-search>
+              <option value="">请选择角色</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
+          <label class="layui-form-label">状态</label>
+          <div class="layui-input-block">
+            <input type="radio" name="status" value="1" title="启用" checked>
+            <input type="radio" name="status" value="0" title="禁用">
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="layui-form-item" id="password-group">
+      <label class="layui-form-label">密码 <span style="color: red;">*</span></label>
+      <div class="layui-input-block">
+        <input type="password" name="password" lay-verify="required" placeholder="请输入密码" autocomplete="off" class="layui-input">
+      </div>
+    </div>
+    
+    <div class="layui-form-item layui-hide">
+      <div class="layui-input-block">
+        <button class="layui-btn" lay-submit lay-filter="user-submit">确认保存</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<script src="../../assets/layui/layui.js"></script>
+<script src="../../data/config.js"></script>
+<script src="../../data/mock-data.js"></script>
+<script src="../../js/rbac-auth.js"></script>
+
+<script>
+layui.use(['table', 'form', 'layer', 'laydate'], function(){
+  var $ = layui.$
+  ,table = layui.table
+  ,form = layui.form
+  ,layer = layui.layer
+  ,laydate = layui.laydate;
+  
+  // 检查权限
+  if (!RBACAuth.hasPermission('user:list')) {
+    layer.msg('您没有访问该页面的权限', {icon: 2});
+    return;
+  }
+  
+  // 用户数据（模拟数据）
+  var userData = MockData.users;
+  
+  // 渲染表格
+  table.render({
+    elem: '#user-table'
+    ,data: userData
+    ,cols: [[
+      {type: 'checkbox', width: 50}
+      ,{field: 'id', title: 'ID', width: 80, sort: true}
+      ,{field: 'username', title: '用户名', width: 120}
+      ,{field: 'name', title: '姓名', width: 120}
+      ,{field: 'email', title: '邮箱', width: 200}
+      ,{field: 'phone', title: '手机号', width: 130}
+      ,{field: 'roleNames', title: '角色', width: 150, templet: function(d){
+          // 根据角色ID获取角色名称
+          var roleNames = [];
+          if (d.roleIds && d.roleIds.length > 0) {
+            d.roleIds.forEach(function(roleId) {
+              var role = MockData.roles.find(r => r.id === roleId);
+              if (role) roleNames.push(role.name);
+            });
+          }
+          return roleNames.join(', ') || '-';
+        }}
+      ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
+      ,{field: 'createTime', title: '创建时间', width: 180, sort: true}
+      ,{field: 'lastLogin', title: '最后登录', width: 180, sort: true}
+      ,{title: '操作', width: 220, align: 'center', toolbar: '#table-toolbar'}
+    ]]
+    ,page: true
+    ,limit: RBACConfig.page.pageSize
+    ,limits: RBACConfig.page.pageSizes
+    ,loading: true
+  });
+  
+  // 初始化角色选项
+  function initRoleOptions() {
+    var roleOptions = '<option value="">请选择角色</option>';
+    MockData.roles.forEach(function(role) {
+      if (role.status === 1) {
+        roleOptions += '<option value="' + role.id + '">' + role.name + '</option>';
+      }
+    });
+    $('select[name="roleIds"]').html(roleOptions);
+    form.render('select');
+  }
+  
+  // 搜索
+  form.on('submit(search)', function(data){
+    var field = data.field;
+    
+    // 过滤数据
+    var filteredData = userData.filter(function(item) {
+      var match = true;
+      
+      if (field.username && item.username.indexOf(field.username) === -1) {
+        match = false;
+      }
+      if (field.name && item.name.indexOf(field.name) === -1) {
+        match = false;
+      }
+      if (field.status !== '' && item.status != field.status) {
+        match = false;
+      }
+      
+      return match;
+    });
+    
+    // 重新渲染表格
+    table.reload('user-table', {
+      data: filteredData
+    });
+    
+    return false;
+  });
+  
+  // 新增用户
+  $('#add-user').on('click', function(){
+    console.log('点击新增用户按钮');
+    console.log('当前用户:', RBACAuth.getCurrentUser());
+    console.log('权限检查 user:add:', RBACAuth.hasPermission('user:add'));
+    
+    if (!RBACAuth.hasPermission('user:add')) {
+      layer.msg('您没有新增用户的权限', {icon: 2});
+      return;
+    }
+    
+    initRoleOptions();
+    $('#password-group').show();
+    
+    layer.open({
+      type: 1,
+      title: '新增用户',
+      content: $('#user-form'),
+      area: ['600px', '500px'],
+      success: function(){
+        form.val('user-form', {});
+        form.render();
+      }
+    });
+  });
+  
+  // 批量删除
+  $('#batch-delete').on('click', function(){
+    if (!RBACAuth.hasPermission('user:delete')) {
+      layer.msg('您没有删除用户的权限', {icon: 2});
+      return;
+    }
+    
+    var checkStatus = table.checkStatus('user-table');
+    var data = checkStatus.data;
+    
+    if (data.length === 0) {
+      layer.msg('请选择要删除的数据');
+      return;
+    }
+    
+    layer.confirm('确定删除选中的 ' + data.length + ' 条数据？', {icon: 3, title:'提示'}, function(index){
+      // 执行删除操作
+      data.forEach(function(item) {
+        var idx = userData.findIndex(u => u.id === item.id);
+        if (idx > -1) {
+          userData.splice(idx, 1);
+        }
+      });
+      
+      // 重新渲染表格
+      table.reload('user-table', {
+        data: userData
+      });
+      
+      layer.close(index);
+      layer.msg('删除成功');
+    });
+  });
+  
+  // 导出数据
+  $('#export-data').on('click', function(){
+    layer.msg('导出功能开发中...', {icon: 3});
+  });
+  
+  // 表格工具栏事件
+  table.on('tool(user-table)', function(obj){
+    var data = obj.data;
+    
+    if(obj.event === 'edit'){
+      if (!RBACAuth.hasPermission('user:edit')) {
+        layer.msg('您没有编辑用户的权限', {icon: 2});
+        return;
+      }
+      
+      initRoleOptions();
+      $('#password-group').hide();
+      
+      layer.open({
+        type: 1,
+        title: '编辑用户',
+        content: $('#user-form'),
+        area: ['600px', '450px'],
+        success: function(){
+          form.val('user-form', {
+            id: data.id,
+            username: data.username,
+            name: data.name,
+            email: data.email,
+            phone: data.phone,
+            roleIds: data.roleIds[0] || '',
+            status: data.status
+          });
+          form.render();
+        }
+      });
+    } else if(obj.event === 'del'){
+      if (!RBACAuth.hasPermission('user:delete')) {
+        layer.msg('您没有删除用户的权限', {icon: 2});
+        return;
+      }
+      
+      layer.confirm('确定删除该用户？', function(index){
+        var idx = userData.findIndex(u => u.id === data.id);
+        if (idx > -1) {
+          userData.splice(idx, 1);
+        }
+        
+        obj.del();
+        layer.close(index);
+        layer.msg('删除成功');
+      });
+    } else if(obj.event === 'resetPwd'){
+      if (!RBACAuth.hasPermission('user:edit')) {
+        layer.msg('您没有重置密码的权限', {icon: 2});
+        return;
+      }
+      
+      layer.confirm('确定重置该用户密码为 123456？', function(index){
+        layer.msg('密码重置成功，新密码为：123456');
+        layer.close(index);
+      });
+    }
+  });
+  
+  // 状态切换
+  form.on('switch(status-switch)', function(obj){
+    if (!RBACAuth.hasPermission('user:edit')) {
+      layer.msg('您没有修改用户状态的权限', {icon: 2});
+      // 恢复原状态
+      obj.elem.checked = !obj.elem.checked;
+      form.render('checkbox');
+      return;
+    }
+    
+    var userId = this.value;
+    var status = obj.elem.checked ? 1 : 0;
+    
+    // 更新数据
+    var user = userData.find(u => u.id == userId);
+    if (user) {
+      user.status = status;
+    }
+    
+    layer.msg('状态修改成功');
+  });
+  
+  // 表单提交
+  form.on('submit(user-submit)', function(data){
+    var field = data.field;
+    
+    if (field.id) {
+      // 编辑用户
+      var user = userData.find(u => u.id == field.id);
+      if (user) {
+        Object.assign(user, {
+          username: field.username,
+          name: field.name,
+          email: field.email,
+          phone: field.phone,
+          roleIds: [parseInt(field.roleIds)],
+          status: parseInt(field.status)
+        });
+      }
+      
+      layer.msg('用户信息修改成功');
+    } else {
+      // 新增用户
+      var newUser = {
+        id: userData.length > 0 ? Math.max(...userData.map(u => u.id)) + 1 : 1,
+        username: field.username,
+        name: field.name,
+        email: field.email,
+        phone: field.phone,
+        avatar: 'css/res/template/portrait.png',
+        roleIds: [parseInt(field.roleIds)],
+        status: parseInt(field.status),
+        createTime: new Date().toLocaleString(),
+        lastLogin: '-'
+      };
+      
+      userData.push(newUser);
+      layer.msg('用户添加成功');
+    }
+    
+    // 重新渲染表格
+    table.reload('user-table', {
+      data: userData
+    });
+    
+    layer.closeAll();
+    return false;
+  });
+  
+  // 表单渲染
+  form.render();
+});
+</script>
+
+</body>
+</html>

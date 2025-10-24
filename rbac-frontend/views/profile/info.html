@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>个人资料</title>
+  <meta name="renderer" content="webkit">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=0">
+  <link rel="stylesheet" href="../../assets/layui/css/layui.css" media="all">
+</head>
+<body>
+
+<div class="layui-fluid">
+  <div class="layui-row layui-col-space15">
+    
+    <!-- 头像区域 -->
+    <div class="layui-col-md4">
+      <div class="layui-card">
+        <div class="layui-card-header">头像设置</div>
+        <div class="layui-card-body" style="text-align: center;">
+          <div style="margin: 20px 0;">
+            <img id="user-avatar" src="../../css/res/template/portrait.png" style="width: 120px; height: 120px; border-radius: 50%; border: 3px solid #eee;">
+          </div>
+          <button class="layui-btn layui-btn-primary" id="upload-avatar">
+            <i class="layui-icon layui-icon-upload"></i> 更换头像
+          </button>
+          <div style="margin-top: 10px; color: #999; font-size: 12px;">
+            支持JPG、PNG格式，文件大小不超过2MB
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 基本信息 -->
+    <div class="layui-col-md8">
+      <div class="layui-card">
+        <div class="layui-card-header">基本信息</div>
+        <div class="layui-card-body">
+          <form class="layui-form" lay-filter="profile-form">
+            
+            <div class="layui-row layui-col-space10">
+              <div class="layui-col-md6">
+                <div class="layui-form-item">
+                  <label class="layui-form-label">用户名</label>
+                  <div class="layui-input-block">
+                    <input type="text" name="username" readonly class="layui-input layui-disabled">
+                  </div>
+                </div>
+              </div>
+              <div class="layui-col-md6">
+                <div class="layui-form-item">
+                  <label class="layui-form-label">姓名 <span style="color: red;">*</span></label>
+                  <div class="layui-input-block">
+                    <input type="text" name="name" lay-verify="required" placeholder="请输入姓名" autocomplete="off" class="layui-input">
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div class="layui-row layui-col-space10">
+              <div class="layui-col-md6">
+                <div class="layui-form-item">
+                  <label class="layui-form-label">邮箱</label>
+                  <div class="layui-input-block">
+                    <input type="email" name="email" lay-verify="email" placeholder="请输入邮箱" autocomplete="off" class="layui-input">
+                  </div>
+                </div>
+              </div>
+              <div class="layui-col-md6">
+                <div class="layui-form-item">
+                  <label class="layui-form-label">手机号</label>
+                  <div class="layui-input-block">
+                    <input type="tel" name="phone" lay-verify="phone" placeholder="请输入手机号" autocomplete="off" class="layui-input">
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div class="layui-row layui-col-space10">
+              <div class="layui-col-md6">
+                <div class="layui-form-item">
+                  <label class="layui-form-label">角色</label>
+                  <div class="layui-input-block">
+                    <input type="text" name="role" readonly class="layui-input layui-disabled">
+                  </div>
+                </div>
+              </div>
+              <div class="layui-col-md6">
+                <div class="layui-form-item">
+                  <label class="layui-form-label">注册时间</label>
+                  <div class="layui-input-block">
+                    <input type="text" name="createTime" readonly class="layui-input layui-disabled">
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div class="layui-form-item">
+              <div class="layui-input-block">
+                <button class="layui-btn" lay-submit lay-filter="profile-submit">保存修改</button>
+                <button type="reset" class="layui-btn layui-btn-primary">重置</button>
+              </div>
+            </div>
+            
+          </form>
+        </div>
+      </div>
+    </div>
+    
+  </div>
+  
+  <!-- 登录日志 -->
+  <div class="layui-row layui-col-space15" style="margin-top: 15px;">
+    <div class="layui-col-md12">
+      <div class="layui-card">
+        <div class="layui-card-header">
+          <i class="layui-icon layui-icon-log"></i> 最近登录记录
+        </div>
+        <div class="layui-card-body">
+          <table class="layui-table" lay-size="sm">
+            <thead>
+              <tr>
+                <th>登录时间</th>
+                <th>登录IP</th>
+                <th>浏览器</th>
+                <th>操作系统</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="login-logs">
+              <!-- 动态生成 -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+</div>
+
+<script src="../../assets/layui/layui.js"></script>
+<script src="../../data/config.js"></script>
+<script src="../../data/mock-data.js"></script>
+<script src="../../js/rbac-auth.js"></script>
+
+<script>
+layui.use(['form', 'layer', 'upload'], function(){
+  var $ = layui.$
+  ,form = layui.form
+  ,layer = layui.layer
+  ,upload = layui.upload;
+  
+  // 检查登录状态
+  if (!RBACAuth.isLoggedIn()) {
+    RBACAuth.redirectToLogin();
+    return;
+  }
+  
+  var currentUser = RBACAuth.getCurrentUser();
+  
+  // 初始化用户信息
+  function initUserInfo() {
+    // 从模拟数据中获取详细用户信息
+    var userDetail = MockData.users.find(function(u) {
+      return u.username === currentUser.username;
+    });
+    
+    if (userDetail) {
+      // 获取角色名称
+      var roleNames = [];
+      if (userDetail.roleIds && userDetail.roleIds.length > 0) {
+        userDetail.roleIds.forEach(function(roleId) {
+          var role = MockData.roles.find(function(r) {
+            return r.id === roleId;
+          });
+          if (role) roleNames.push(role.name);
+        });
+      }
+      
+      // 填充表单
+      form.val('profile-form', {
+        username: userDetail.username,
+        name: userDetail.name,
+        email: userDetail.email,
+        phone: userDetail.phone,
+        role: roleNames.join(', ') || '-',
+        createTime: userDetail.createTime
+      });
+      
+      // 设置头像
+      if (userDetail.avatar) {
+        $('#user-avatar').attr('src', '../../' + userDetail.avatar);
+      }
+    } else {
+      // 如果没有找到详细信息，使用基本信息
+      form.val('profile-form', {
+        username: currentUser.username,
+        name: currentUser.name,
+        role: currentUser.role
+      });
+    }
+  }
+  
+  // 初始化登录日志
+  function initLoginLogs() {
+    var logs = [
+      {
+        loginTime: '2024-10-24 09:00:00',
+        ip: '192.168.1.100',
+        browser: 'Chrome 118.0',
+        os: 'Windows 10',
+        status: '成功'
+      },
+      {
+        loginTime: '2024-10-23 17:30:00',
+        ip: '192.168.1.100',
+        browser: 'Chrome 118.0',
+        os: 'Windows 10',
+        status: '成功'
+      },
+      {
+        loginTime: '2024-10-23 09:15:00',
+        ip: '192.168.1.101',
+        browser: 'Firefox 119.0',
+        os: 'Windows 10',
+        status: '成功'
+      },
+      {
+        loginTime: '2024-10-22 14:20:00',
+        ip: '192.168.1.100',
+        browser: 'Chrome 118.0',
+        os: 'Windows 10',
+        status: '成功'
+      },
+      {
+        loginTime: '2024-10-22 08:45:00',
+        ip: '192.168.1.105',
+        browser: 'Safari 17.0',
+        os: 'macOS',
+        status: '失败'
+      }
+    ];
+    
+    var html = '';
+    logs.forEach(function(log) {
+      var statusClass = log.status === '成功' ? 'layui-bg-green' : 'layui-bg-red';
+      html += '<tr>'
+           + '<td>' + log.loginTime + '</td>'
+           + '<td>' + log.ip + '</td>'
+           + '<td>' + log.browser + '</td>'
+           + '<td>' + log.os + '</td>'
+           + '<td><span class="layui-badge ' + statusClass + '">' + log.status + '</span></td>'
+           + '</tr>';
+    });
+    
+    $('#login-logs').html(html);
+  }
+  
+  // 头像上传
+  upload.render({
+    elem: '#upload-avatar'
+    ,url: '/upload/avatar' // 实际项目中需要配置真实的上传接口
+    ,accept: 'images'
+    ,size: 2048 // 2MB
+    ,before: function(obj){
+      // 预读本地文件，如果是多张，则会遍历。(不支持ie8/9)
+      obj.preview(function(index, file, result){
+        $('#user-avatar').attr('src', result);
+      });
+    }
+    ,done: function(res){
+      // 上传成功
+      if(res.code == 0){
+        layer.msg('头像上传成功');
+      } else {
+        layer.msg('上传失败：' + res.msg, {icon: 2});
+      }
+    }
+    ,error: function(){
+      // 演示环境，模拟上传成功
+      layer.msg('演示环境，头像已更新（模拟）');
+    }
+  });
+  
+  // 表单提交
+  form.on('submit(profile-submit)', function(data){
+    var field = data.field;
+    
+    // 更新用户信息
+    var userDetail = MockData.users.find(function(u) {
+      return u.username === currentUser.username;
+    });
+    
+    if (userDetail) {
+      userDetail.name = field.name;
+      userDetail.email = field.email;
+      userDetail.phone = field.phone;
+    }
+    
+    // 更新本地存储的用户信息
+    var updatedUser = Object.assign({}, currentUser, {
+      name: field.name
+    });
+    
+    localStorage.setItem('rbac_user', JSON.stringify(updatedUser));
+    
+    layer.msg('个人资料更新成功', {icon: 1});
+    
+    return false;
+  });
+  
+  // 初始化数据
+  initUserInfo();
+  initLoginLogs();
+  
+  // 表单渲染
+  form.render();
+});
+</script>
+
+</body>
+</html>

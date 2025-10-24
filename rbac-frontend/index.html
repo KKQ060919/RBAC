@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RBAC管理系统</title>
+  <meta name="renderer" content="webkit">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=0">
+  <link rel="stylesheet" href="assets/layui/css/layui.css" media="all">
+  <link rel="stylesheet" href="css/admin.css" media="all">
+</head>
+<body class="layui-layout-body">
+  
+  <div id="LAY_app">
+    <div class="layui-layout layui-layout-admin">
+      
+      <!-- 头部区域 -->
+      <div class="layui-header">
+        <ul class="layui-nav layui-layout-left">
+          <li class="layui-nav-item layadmin-flexible" lay-unselect>
+            <a href="javascript:;" layadmin-event="flexible" title="侧边伸缩">
+              <i class="layui-icon layui-icon-shrink-right" id="LAY_app_flexible"></i>
+            </a>
+          </li>
+          <li class="layui-nav-item layui-hide-xs" lay-unselect>
+            <a href="javascript:;" layadmin-event="refresh" title="刷新">
+              <i class="layui-icon layui-icon-refresh-3"></i>
+            </a>
+          </li>
+        </ul>
+        <ul class="layui-nav layui-layout-right" lay-filter="layadmin-layout-right">
+          <li class="layui-nav-item" lay-unselect>
+            <a lay-href="javascript:;">
+              <cite id="header-user-name">用户</cite>
+            </a>
+            <dl class="layui-nav-child">
+              <dd><a lay-href="profile/info">基本资料</a></dd>
+              <dd><a lay-href="profile/password">修改密码</a></dd>
+              <hr>
+              <dd layadmin-event="logout" style="text-align: center;"><a>退出</a></dd>
+            </dl>
+          </li>
+          <li class="layui-nav-item layui-hide-xs" lay-unselect>
+            <a href="javascript:;" layadmin-event="about">
+              <i class="layui-icon layui-icon-more-vertical"></i>
+            </a>
+          </li>
+        </ul>
+      </div>
+      
+      <!-- 侧边菜单 -->
+      <div class="layui-side layui-side-menu">
+        <div class="layui-side-scroll">
+          <div class="layui-logo" lay-href="dashboard">
+            <span>RBAC管理系统</span>
+          </div>
+          
+          <ul class="layui-nav layui-nav-tree" lay-shrink="all" id="LAY-system-side-menu" lay-filter="layadmin-system-side-menu">
+            <!-- 菜单将通过JavaScript动态生成 -->
+          </ul>
+          
+        </div>
+      </div>
+      
+      <!-- 页面标签 -->
+      <div class="layadmin-pagetabs" id="LAY_app_tabs">
+        <div class="layui-icon layadmin-tabs-control layui-icon-prev" layadmin-event="leftPage"></div>
+        <div class="layui-icon layadmin-tabs-control layui-icon-next" layadmin-event="rightPage"></div>
+        <div class="layui-icon layadmin-tabs-control layui-icon-down">
+          <ul class="layui-nav layadmin-tabs-select" lay-filter="layadmin-pagetabs-nav">
+            <li class="layui-nav-item" lay-unselect>
+              <a href="javascript:;"></a>
+              <dl class="layui-nav-child layui-anim-fadein">
+                <dd layadmin-event="closeThisTabs"><a href="javascript:;">关闭当前标签页</a></dd>
+                <dd layadmin-event="closeOtherTabs"><a href="javascript:;">关闭其它标签页</a></dd>
+                <dd layadmin-event="closeAllTabs"><a href="javascript:;">关闭全部标签页</a></dd>
+              </dl>
+            </li>
+          </ul>
+        </div>
+        <div class="layui-tab" lay-unauto lay-allowClose="true" lay-filter="layadmin-layout-tabs">
+          <ul class="layui-tab-title" id="LAY_app_tabsheader">
+            <li lay-id="dashboard" lay-attr="dashboard" class="layui-this"><i class="layui-icon layui-icon-home"></i></li>
+          </ul>
+        </div>
+      </div>
+      
+      <!-- 主体内容 -->
+      <div class="layui-body" id="LAY_app_body">
+        <div class="layadmin-tabsbody-item layui-show">
+          <iframe src="views/dashboard.html" frameborder="0" class="layadmin-iframe"></iframe>
+        </div>
+      </div>
+      
+      <!-- 辅助元素，一般用于移动设备下遮罩 -->
+      <div class="layadmin-body-shade" layadmin-event="shade"></div>
+    </div>
+  </div>
+
+  <script src="assets/layui/layui.js"></script>
+  <script src="data/config.js"></script>
+  <script src="data/mock-data.js"></script>
+  <script src="js/rbac-auth.js"></script>
+  <script src="lib/layui-setter.js"></script>
+  <script src="lib/view.js"></script>
+  <script>
+  layui.config({
+    base: 'lib/'
+  }).extend({
+    view: 'view'
+  });
+  
+  // 等待所有脚本加载完成后再初始化
+  layui.use(['element', 'layer'], function(){
+    var $ = layui.$
+    ,element = layui.element
+    ,layer = layui.layer
+    ,device = layui.device();
+
+    // 检查登录状态
+    if (!RBACAuth.isLoggedIn()) {
+      RBACAuth.redirectToLogin();
+      return;
+    }
+
+    // 获取用户信息
+    var currentUser = RBACAuth.getCurrentUser();
+    $('#header-user-name').text(currentUser.name);
+
+    // 生成菜单
+    function generateMenu() {
+      var menus = RBACAuth.getUserMenus();
+      console.log('当前用户菜单:', menus);
+      console.log('当前用户:', RBACAuth.getCurrentUser());
+      var menuHtml = '';
+      
+      menus.forEach(function(menu) {
+        if (menu.children && menu.children.length > 0) {
+          menuHtml += '<li class="layui-nav-item">';
+          menuHtml += '<a href="javascript:;" lay-tips="' + menu.title + '" lay-direction="2">';
+          menuHtml += '<i class="layui-icon ' + menu.icon + '"></i>';
+          menuHtml += '<cite>' + menu.title + '</cite>';
+          menuHtml += '<span class="layui-nav-more"></span>';
+          menuHtml += '</a>';
+          menuHtml += '<dl class="layui-nav-child">';
+          
+          menu.children.forEach(function(child) {
+            menuHtml += '<dd>';
+            menuHtml += '<a lay-href="' + child.href + '">';
+            menuHtml += '<i class="layui-icon ' + child.icon + '"></i>';
+            menuHtml += '<cite>' + child.title + '</cite>';
+            menuHtml += '</a>';
+            menuHtml += '</dd>';
+          });
+          
+          menuHtml += '</dl>';
+          menuHtml += '</li>';
+        } else {
+          menuHtml += '<li class="layui-nav-item">';
+          menuHtml += '<a lay-href="' + menu.href + '" lay-tips="' + menu.title + '" lay-direction="2">';
+          menuHtml += '<i class="layui-icon ' + menu.icon + '"></i>';
+          menuHtml += '<cite>' + menu.title + '</cite>';
+          menuHtml += '</a>';
+          menuHtml += '</li>';
+        }
+      });
+      
+      var menuContainer = $('#LAY-system-side-menu');
+      console.log('菜单容器:', menuContainer.length);
+      console.log('生成的菜单HTML:', menuHtml);
+      
+      if (menuContainer.length > 0) {
+        menuContainer.html(menuHtml);
+        element.render('nav', 'layadmin-system-side-menu');
+        console.log('菜单已生成并渲染');
+      } else {
+        console.error('菜单容器未找到: #LAY-system-side-menu');
+      }
+    }
+
+    // 初始化菜单
+    generateMenu();
+
+    // 菜单点击事件
+    element.on('nav(layadmin-system-side-menu)', function(elem){
+      var href = elem.attr('lay-href');
+      console.log('菜单点击:', href);
+      
+      if (href && href !== 'javascript:;') {
+        // 检查页面权限
+        if (!RBACAuth.checkPagePermission(href)) {
+          layer.msg('没有访问权限', {icon: 2});
+          return false;
+        }
+        
+        // 加载页面内容
+        loadPage(href);
+      }
+    });
+
+    // 头部右侧菜单点击事件
+    element.on('nav(layadmin-layout-right)', function(elem){
+      var href = elem.attr('lay-href');
+      console.log('头部菜单点击:', href);
+      
+      if (href && href !== 'javascript:;') {
+        // 检查页面权限
+        if (!RBACAuth.checkPagePermission(href)) {
+          layer.msg('没有访问权限', {icon: 2});
+          return false;
+        }
+        
+        // 加载页面内容
+        loadPage(href);
+      }
+    });
+    
+    // 页面加载函数
+    function loadPage(url) {
+      console.log('加载页面:', url);
+      
+      // 构建完整的页面URL
+      var fullUrl = url;
+      if (!url.startsWith('views/') && !url.endsWith('.html')) {
+        fullUrl = 'views/' + url + '.html';
+      }
+      
+      console.log('完整URL:', fullUrl);
+      
+      var iframe = $('#LAY_app_body .layadmin-iframe');
+      if (iframe.length > 0) {
+        iframe.attr('src', fullUrl);
+        console.log('页面已加载到iframe');
+      } else {
+        console.error('未找到iframe容器');
+      }
+    }
+    
+    // 对外暴露以便子页面/外部调用
+    window.loadPage = loadPage;
+
+    // 根据 location.hash 变化加载页面（兼容 lay-href、标签点击等场景）
+    function handleHashChange() {
+      var raw = (location.hash || '').replace(/^#/, '');
+      // 兼容以 / 开头
+      var route = raw.replace(/^\//, '');
+      if (!route) return; // 空哈希忽略
+
+      // 权限校验
+      if (!RBACAuth.checkPagePermission(route)) {
+        layer.msg('没有访问权限', {icon: 2});
+        return;
+      }
+      loadPage(route);
+    }
+    
+    $(window).on('hashchange', handleHashChange);
+
+    // 监听子页面发来的打开页面请求
+    window.addEventListener('message', function(e){
+      var data = e && e.data || {};
+      if (data.type === 'openTab' && data.href) {
+        var href = String(data.href).replace(/^\//, '');
+        if (!RBACAuth.checkPagePermission(href)) {
+          layer.msg('没有访问权限', {icon: 2});
+          return;
+        }
+        loadPage(href);
+        // 同步哈希，便于前进/后退与标签联动
+        location.hash = href;
+      }
+    });
+
+    // 直接点击房子图标跳转到仪表盘
+    $(document).on('click', '.layui-icon-home', function(e){
+      console.log('房子图标被点击了！', this); // 调试信息
+      
+      e.preventDefault();
+      e.stopPropagation(); // 阻止事件冒泡
+      
+      if (!RBACAuth.checkPagePermission('dashboard')) {
+        layer.msg('没有访问权限', {icon: 2});
+        return false;
+      }
+      
+      console.log('开始跳转到dashboard');
+      
+      // 直接加载dashboard页面
+      var iframe = $('#LAY_app_body .layadmin-iframe');
+      if (iframe.length > 0) {
+        iframe.attr('src', 'views/dashboard.html');
+        console.log('已设置iframe src为dashboard');
+      }
+      
+      // 更新标签状态
+      $('#LAY_app_tabsheader li').removeClass('layui-this');
+      $('#LAY_app_tabsheader li[lay-id="dashboard"]').addClass('layui-this');
+      
+      // 更新hash
+      location.hash = 'dashboard';
+      
+      
+      return false;
+    });
+
+    // 面包屑中的"首页"图标点击直达仪表盘（若存在该结构）
+    $(document).on('click', '.layui-breadcrumb .layui-icon-home', function(e){
+      e.preventDefault();
+      if (!RBACAuth.checkPagePermission('dashboard')) {
+        layer.msg('没有访问权限', {icon: 2});
+        return;
+      }
+      loadPage('dashboard');
+      location.hash = 'dashboard';
+    });
+    
+    // 切换侧边栏
+    function toggleSidebar(status) {
+      var container = $('body');
+      if (status) {
+        container.removeClass('layadmin-side-spread-sm').addClass('layadmin-side-shrink');
+      } else {
+        container.removeClass('layadmin-side-shrink').addClass('layadmin-side-spread-sm');
+      }
+    }
+    
+    // 刷新页面
+    function refreshPage() {
+      var iframe = $('#LAY_app_body .layadmin-iframe');
+      if (iframe.length > 0) {
+        iframe[0].contentWindow.location.reload();
+      }
+    }
+    
+    // 标签页左右翻页功能
+    function rollPage(direction) {
+      var tabsHeader = $('#LAY_app_tabsheader');
+      var tabsLeft = parseInt(tabsHeader.css('left')) || 0;
+      
+      if (direction === 'left') {
+        // 向左滚动（显示右侧标签）
+        if (tabsLeft < 0) {
+          tabsHeader.animate({left: Math.min(0, tabsLeft + 120)}, 300);
+        }
+      } else {
+        // 向右滚动（显示左侧标签）
+        var outerWidth = $('#LAY_app_tabs').width();
+        var totalWidth = 0;
+        tabsHeader.children('li').each(function(){
+          totalWidth += $(this).outerWidth();
+        });
+        if (totalWidth > outerWidth) {
+          tabsHeader.animate({left: Math.max(-(totalWidth - outerWidth + 50), tabsLeft - 120)}, 300);
+        }
+      }
+    }
+    
+    // 关闭当前标签页
+    function closeThisTabs() {
+      var tabsHeader = $('#LAY_app_tabsheader');
+      var currentTab = tabsHeader.find('li.layui-this');
+      var currentIndex = currentTab.index();
+      
+      // 不能关闭首页
+      if (currentIndex === 0) {
+        layer.msg('首页不能关闭', {icon: 2});
+        return;
+      }
+      
+      // 移除标签和内容
+      currentTab.remove();
+      $('#LAY_app_body .layadmin-tabsbody-item').eq(currentIndex).remove();
+      
+      // 切换到前一个标签
+      var prevTab = tabsHeader.find('li').eq(currentIndex - 1);
+      prevTab.addClass('layui-this').siblings().removeClass('layui-this');
+      $('#LAY_app_body .layadmin-tabsbody-item').eq(currentIndex - 1).addClass('layui-show').siblings().removeClass('layui-show');
+    }
+    
+    // 关闭其他标签页
+    function closeOtherTabs() {
+      var tabsHeader = $('#LAY_app_tabsheader');
+      var currentIndex = tabsHeader.find('li.layui-this').index();
+      
+      // 移除除首页和当前页外的所有标签
+      tabsHeader.find('li').each(function(index){
+        if (index !== 0 && index !== currentIndex) {
+          $(this).remove();
+          $('#LAY_app_body .layadmin-tabsbody-item').eq(index).remove();
+        }
+      });
+      
+      layer.msg('已关闭其他标签页');
+    }
+    
+    // 关闭所有标签页
+    function closeAllTabs() {
+      // 移除除首页外的所有标签
+      $('#LAY_app_tabsheader li:gt(0)').remove();
+      $('#LAY_app_body .layadmin-tabsbody-item:gt(0)').remove();
+      
+      // 激活首页
+      $('#LAY_app_tabsheader li').eq(0).addClass('layui-this');
+      $('#LAY_app_body .layadmin-tabsbody-item').eq(0).addClass('layui-show').siblings().removeClass('layui-show');
+      
+      layer.msg('已关闭所有标签页');
+    }
+    
+    // 头部事件
+    $('*[layadmin-event]').on('click', function(){
+      var othis = $(this)
+      ,attrEvent = othis.attr('layadmin-event');
+      
+      switch(attrEvent){
+        case 'flexible':
+          var isShrink = $('body').hasClass('layadmin-side-shrink');
+          var icon = $('#LAY_app_flexible');
+          if (isShrink) {
+            $('body').removeClass('layadmin-side-shrink');
+            icon.removeClass('layui-icon-spread-left').addClass('layui-icon-shrink-right');
+          } else {
+            $('body').addClass('layadmin-side-shrink');
+            icon.removeClass('layui-icon-shrink-right').addClass('layui-icon-spread-left');
+          }
+        break;
+        case 'refresh':
+          refreshPage();
+        break;
+        case 'leftPage':
+          rollPage('left');
+        break;
+        case 'rightPage':
+          rollPage('right');
+        break;
+        case 'closeThisTabs':
+          closeThisTabs();
+        break;
+        case 'closeOtherTabs':
+          closeOtherTabs();
+        break;
+        case 'closeAllTabs':
+          closeAllTabs();
+        break;
+        case 'logout':
+          layer.confirm('确定退出系统？', {icon: 3, title:'提示'}, function(index){
+            RBACAuth.logout(function(){
+              layer.msg('退出成功', {
+                icon: 1,
+                time: 1000
+              }, function(){
+                RBACAuth.redirectToLogin();
+              });
+            });
+          });
+        break;
+        case 'about':
+          layer.open({
+            type: 1,
+            title: '关于系统',
+            content: '<div style="padding: 20px;">'
+                   + '<p>系统名称：RBAC权限管理系统</p>'
+                   + '<p>系统版本：1.0.0</p>'
+                   + '<p>开发框架：LayUI</p>'
+                   + '<p>当前用户：' + currentUser.name + '</p>'
+                   + '<p>用户角色：' + currentUser.role + '</p>'
+                   + '<p>登录时间：' + currentUser.loginTime + '</p>'
+                   + '</div>',
+            area: ['400px', '300px'],
+            resize: false
+          });
+        break;
+        case 'shade':
+          $('body').addClass('layadmin-side-shrink');
+          $('#LAY_app_flexible').removeClass('layui-icon-shrink-right').addClass('layui-icon-spread-left');
+        break;
+      }
+    });
+
+    // 在侧边黑色区域点击时，切换整体收缩到仅图标（不影响菜单点击）
+    $('.layui-side').on('click', function(e){
+      var $target = $(e.target);
+      // 若点击在菜单链接/菜单项内，则不触发收缩
+      if ($target.closest('.layui-nav, .layui-nav-item, a').length) {
+        return;
+      }
+      var isShrink = $('body').hasClass('layadmin-side-shrink');
+      var icon = $('#LAY_app_flexible');
+      if (isShrink) {
+        $('body').removeClass('layadmin-side-shrink');
+        icon.removeClass('layui-icon-spread-left').addClass('layui-icon-shrink-right');
+      } else {
+        $('body').addClass('layadmin-side-shrink');
+        icon.removeClass('layui-icon-shrink-right').addClass('layui-icon-spread-left');
+      }
+    });
+
+    // 移动端适配
+    if(typeof device !== 'undefined' && device.type !== 'desktop'){
+      toggleSidebar(true);
+    }
+
+
+    // 初始化完成
+    console.log('RBAC管理系统初始化完成');
+
+    // 如存在哈希，按哈希加载对应页面，否则默认加载dashboard
+    if (!location.hash || location.hash === '#') {
+      console.log('没有哈希，默认加载dashboard');
+      loadPage('dashboard');
+      location.hash = 'dashboard';
+    } else {
+      handleHashChange();
+    }
+  });
+  </script>
+
+</body>
+</html>

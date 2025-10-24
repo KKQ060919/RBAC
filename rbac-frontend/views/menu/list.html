@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>菜单管理</title>
+  <meta name="renderer" content="webkit">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=0">
+  <link rel="stylesheet" href="../../assets/layui/css/layui.css" media="all">
+</head>
+<body>
+
+<div class="layui-fluid">
+  
+  <!-- 搜索条件 -->
+  <div class="layui-card">
+    <div class="layui-card-body">
+      <div class="layui-form layui-row layui-col-space10" lay-filter="search-form">
+        <div class="layui-col-md4">
+          <input type="text" name="title" placeholder="菜单名称" autocomplete="off" class="layui-input">
+        </div>
+        <div class="layui-col-md4">
+          <select name="status">
+            <option value="">状态</option>
+            <option value="1">启用</option>
+            <option value="0">禁用</option>
+          </select>
+        </div>
+        <div class="layui-col-md4">
+          <button class="layui-btn" lay-submit lay-filter="search">
+            <i class="layui-icon layui-icon-search"></i> 搜索
+          </button>
+          <button type="reset" class="layui-btn layui-btn-primary">重置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <!-- 数据表格 -->
+  <div class="layui-card">
+    <div class="layui-card-header" style="position: relative; overflow: hidden;">
+      <h3 style="float: left; margin: 0; line-height: 38px;">菜单列表</h3>
+      <div style="float: right;">
+        <button class="layui-btn layui-btn-sm" id="add-menu">
+          <i class="layui-icon layui-icon-add-1"></i> 新增菜单
+        </button>
+        <button class="layui-btn layui-btn-sm layui-btn-warm" id="sort-menu">
+          <i class="layui-icon layui-icon-up-down"></i> 排序
+        </button>
+      </div>
+    </div>
+    <div class="layui-card-body">
+      <table class="layui-hide" id="menu-table" lay-filter="menu-table"></table>
+    </div>
+  </div>
+</div>
+
+<!-- 表格操作按钮模板 -->
+<script type="text/html" id="table-toolbar">
+  <a class="layui-btn layui-btn-xs" lay-event="edit">编辑</a>
+  <a class="layui-btn layui-btn-warm layui-btn-xs" lay-event="addChild">添加子菜单</a>
+  <a class="layui-btn layui-btn-danger layui-btn-xs" lay-event="del">删除</a>
+</script>
+
+<!-- 图标模板 -->
+<script type="text/html" id="icon-tpl">
+  <i class="layui-icon {{d.icon}}" style="font-size: 16px;"></i> {{d.icon}}
+</script>
+
+<!-- 状态模板 -->
+<script type="text/html" id="status-tpl">
+  <input type="checkbox" name="status" value="{{d.id}}" lay-skin="switch" lay-text="启用|禁用" lay-filter="status-switch" {{ d.status == 1 ? 'checked' : '' }}>
+</script>
+
+<!-- 菜单编辑弹窗 -->
+<div id="menu-form" style="display: none; padding: 20px;">
+  <form class="layui-form" lay-filter="menu-form">
+    <input type="hidden" name="id">
+    <input type="hidden" name="parentId" value="0">
+    
+    <div class="layui-form-item">
+      <label class="layui-form-label">上级菜单</label>
+      <div class="layui-input-block">
+        <select name="parentSelect" lay-search>
+          <option value="0">顶级菜单</option>
+        </select>
+      </div>
+    </div>
+    
+    <div class="layui-row layui-col-space10">
+      <div class="layui-col-md8">
+        <div class="layui-form-item">
+          <label class="layui-form-label">菜单名称 <span style="color: red;">*</span></label>
+          <div class="layui-input-block">
+            <input type="text" name="title" lay-verify="required" placeholder="请输入菜单名称" autocomplete="off" class="layui-input">
+          </div>
+        </div>
+      </div>
+      <div class="layui-col-md4">
+        <div class="layui-form-item">
+          <label class="layui-form-label">排序</label>
+          <div class="layui-input-block">
+            <input type="number" name="sort" placeholder="排序" autocomplete="off" class="layui-input" value="1">
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="layui-row layui-col-space10">
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
+          <label class="layui-form-label">菜单图标</label>
+          <div class="layui-input-block">
+            <input type="text" name="icon" placeholder="如：layui-icon-home" autocomplete="off" class="layui-input">
+            <div style="margin-top: 5px; font-size: 12px; color: #999;">
+              常用图标：layui-icon-home、layui-icon-user、layui-icon-set、layui-icon-auz
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
+          <label class="layui-form-label">状态</label>
+          <div class="layui-input-block">
+            <input type="radio" name="status" value="1" title="启用" checked>
+            <input type="radio" name="status" value="0" title="禁用">
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="layui-form-item">
+      <label class="layui-form-label">菜单链接</label>
+      <div class="layui-input-block">
+        <input type="text" name="href" placeholder="如：user/list（可为空）" autocomplete="off" class="layui-input">
+        <div style="margin-top: 5px; font-size: 12px; color: #999;">
+          如果是目录类型菜单可以为空，页面类型菜单需要填写具体路径
+        </div>
+      </div>
+    </div>
+    
+    <div class="layui-form-item layui-hide">
+      <div class="layui-input-block">
+        <button class="layui-btn" lay-submit lay-filter="menu-submit">确认保存</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<script src="../../assets/layui/layui.js"></script>
+<script src="../../data/config.js"></script>
+<script src="../../data/mock-data.js"></script>
+<script src="../../js/rbac-auth.js"></script>
+
+<script>
+layui.use(['table', 'form', 'layer'], function(){
+  var $ = layui.$
+  ,table = layui.table
+  ,form = layui.form
+  ,layer = layui.layer;
+  
+  // 检查权限
+  if (!RBACAuth.hasPermission('menu:manage')) {
+    layer.msg('您没有访问该页面的权限', {icon: 2});
+    return;
+  }
+  
+  // 菜单数据（模拟数据）
+  var menuData = MockData.menus;
+  
+  // 构建树形数据
+  function buildTreeData(data) {
+    var treeData = [];
+    
+    // 获取顶级菜单
+    var topMenus = data.filter(function(m) {
+      return m.parentId === 0;
+    }).sort(function(a, b) {
+      return a.sort - b.sort;
+    });
+    
+    topMenus.forEach(function(topMenu) {
+      var node = Object.assign({}, topMenu);
+      node.children = getChildren(data, topMenu.id);
+      treeData.push(node);
+    });
+    
+    return treeData;
+  }
+  
+  // 递归获取子菜单
+  function getChildren(data, parentId) {
+    var children = [];
+    var childMenus = data.filter(function(m) {
+      return m.parentId === parentId;
+    }).sort(function(a, b) {
+      return a.sort - b.sort;
+    });
+    
+    childMenus.forEach(function(childMenu) {
+      var node = Object.assign({}, childMenu);
+      node.children = getChildren(data, childMenu.id);
+      children.push(node);
+    });
+    
+    return children;
+  }
+  
+  // 渲染表格
+  var treeData = buildTreeData(menuData);
+  
+  table.render({
+    elem: '#menu-table'
+    ,data: treeData
+    ,cols: [[
+      {field: 'id', title: 'ID', width: 80}
+      ,{field: 'title', title: '菜单名称', width: 200}
+      ,{field: 'icon', title: '图标', width: 200, templet: '#icon-tpl'}
+      ,{field: 'href', title: '链接', width: 200, templet: function(d){
+          return d.href || '<span style="color: #ccc;">-</span>';
+        }}
+      ,{field: 'sort', title: '排序', width: 80}
+      ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
+      ,{title: '操作', width: 250, align: 'center', toolbar: '#table-toolbar'}
+    ]]
+    ,page: false
+    ,loading: true
+  });
+  
+  // 初始化上级菜单选项
+  function initParentOptions(excludeId) {
+    var options = '<option value="0">顶级菜单</option>';
+    
+    function addOptions(data, level) {
+      data.forEach(function(item) {
+        if (item.id !== excludeId) {
+          var prefix = '';
+          for (var i = 0; i < level; i++) {
+            prefix += '　　';
+          }
+          options += '<option value="' + item.id + '">' + prefix + item.title + '</option>';
+          
+          if (item.children && item.children.length > 0) {
+            addOptions(item.children, level + 1);
+          }
+        }
+      });
+    }
+    
+    addOptions(treeData, 0);
+    $('select[name="parentSelect"]').html(options);
+    form.render('select');
+  }
+  
+  // 搜索
+  form.on('submit(search)', function(data){
+    var field = data.field;
+    
+    // 过滤数据
+    var filteredData = menuData.filter(function(item) {
+      var match = true;
+      
+      if (field.title && item.title.indexOf(field.title) === -1) {
+        match = false;
+      }
+      if (field.status !== '' && item.status != field.status) {
+        match = false;
+      }
+      
+      return match;
+    });
+    
+    // 重新构建树形数据
+    var newTreeData = buildTreeData(filteredData);
+    
+    // 重新渲染表格
+    table.reload('menu-table', {
+      data: newTreeData
+    });
+    
+    return false;
+  });
+  
+  // 新增菜单
+  $('#add-menu').on('click', function(){
+    initParentOptions();
+    
+    layer.open({
+      type: 1,
+      title: '新增菜单',
+      content: $('#menu-form'),
+      area: ['550px', '450px'],
+      success: function(){
+        form.val('menu-form', {});
+        form.render();
+      }
+    });
+  });
+  
+  // 菜单排序
+  $('#sort-menu').on('click', function(){
+    layer.msg('拖拽排序功能开发中...', {icon: 3});
+  });
+  
+  // 表格工具栏事件
+  table.on('tool(menu-table)', function(obj){
+    var data = obj.data;
+    
+    if(obj.event === 'edit'){
+      initParentOptions(data.id);
+      
+      layer.open({
+        type: 1,
+        title: '编辑菜单',
+        content: $('#menu-form'),
+        area: ['550px', '450px'],
+        success: function(){
+          form.val('menu-form', {
+            id: data.id,
+            parentSelect: data.parentId,
+            title: data.title,
+            icon: data.icon,
+            href: data.href,
+            sort: data.sort,
+            status: data.status
+          });
+          form.render();
+        }
+      });
+    } else if(obj.event === 'addChild'){
+      initParentOptions();
+      
+      layer.open({
+        type: 1,
+        title: '添加子菜单',
+        content: $('#menu-form'),
+        area: ['550px', '450px'],
+        success: function(){
+          form.val('menu-form', {
+            parentSelect: data.id
+          });
+          form.render();
+        }
+      });
+    } else if(obj.event === 'del'){
+      layer.confirm('确定删除该菜单？删除后其子菜单也将被删除！', function(index){
+        // 递归删除菜单及其子菜单
+        function deleteMenu(id) {
+          var children = menuData.filter(m => m.parentId === id);
+          children.forEach(function(child) {
+            deleteMenu(child.id);
+          });
+          
+          var idx = menuData.findIndex(m => m.id === id);
+          if (idx > -1) {
+            menuData.splice(idx, 1);
+          }
+        }
+        
+        deleteMenu(data.id);
+        
+        // 重新构建并渲染表格
+        var newTreeData = buildTreeData(menuData);
+        table.reload('menu-table', {
+          data: newTreeData
+        });
+        
+        layer.close(index);
+        layer.msg('删除成功');
+      });
+    }
+  });
+  
+  // 状态切换
+  form.on('switch(status-switch)', function(obj){
+    var menuId = this.value;
+    var status = obj.elem.checked ? 1 : 0;
+    
+    // 更新数据
+    var menu = menuData.find(m => m.id == menuId);
+    if (menu) {
+      menu.status = status;
+    }
+    
+    layer.msg('状态修改成功');
+  });
+  
+  // 表单提交
+  form.on('submit(menu-submit)', function(data){
+    var field = data.field;
+    
+    if (field.id) {
+      // 编辑菜单
+      var menu = menuData.find(m => m.id == field.id);
+      if (menu) {
+        Object.assign(menu, {
+          parentId: parseInt(field.parentSelect),
+          title: field.title,
+          icon: field.icon,
+          href: field.href,
+          sort: parseInt(field.sort),
+          status: parseInt(field.status)
+        });
+      }
+      
+      layer.msg('菜单信息修改成功');
+    } else {
+      // 新增菜单
+      var newMenu = {
+        id: menuData.length > 0 ? Math.max(...menuData.map(m => m.id)) + 1 : 1,
+        parentId: parseInt(field.parentSelect),
+        title: field.title,
+        icon: field.icon,
+        href: field.href,
+        sort: parseInt(field.sort),
+        status: parseInt(field.status)
+      };
+      
+      menuData.push(newMenu);
+      layer.msg('菜单添加成功');
+    }
+    
+    // 重新构建并渲染表格
+    var newTreeData = buildTreeData(menuData);
+    table.reload('menu-table', {
+      data: newTreeData
+    });
+    
+    layer.closeAll();
+    return false;
+  });
+  
+  // 表单渲染
+  form.render();
+});
+</script>
+
+</body>
+</html>
