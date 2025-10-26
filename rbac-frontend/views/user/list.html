@@ -154,8 +154,9 @@
 </div>
 
 <script src="../../assets/layui/layui.js"></script>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="../../data/config.js"></script>
-<script src="../../data/mock-data.js"></script>
+<script src="../../js/rbac-api.js"></script>
 <script src="../../js/rbac-auth.js"></script>
 
 <script>
@@ -168,17 +169,14 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
   
   // 检查权限
   if (!RBACAuth.hasPermission('user:list')) {
-    layer.msg('您没有访问该页面的权限', {icon: 2});
+    layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
     return;
   }
   
-  // 用户数据（模拟数据）
-  var userData = MockData.users;
-  
-  // 渲染表格
-  table.render({
+  // 渲染表格（仅后端）
+  var tableConfig = {
     elem: '#user-table'
-    ,data: userData
+    ,id: 'user-table'
     ,cols: [[
       {type: 'checkbox', width: 50}
       ,{field: 'id', title: 'ID', width: 80, sort: true}
@@ -186,66 +184,83 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
       ,{field: 'name', title: '姓名', width: 120}
       ,{field: 'email', title: '邮箱', width: 200}
       ,{field: 'phone', title: '手机号', width: 130}
-      ,{field: 'roleNames', title: '角色', width: 150, templet: function(d){
-          // 根据角色ID获取角色名称
-          var roleNames = [];
-          if (d.roleIds && d.roleIds.length > 0) {
-            d.roleIds.forEach(function(roleId) {
-              var role = MockData.roles.find(r => r.id === roleId);
-              if (role) roleNames.push(role.name);
-            });
+      ,{field: 'role_names', title: '角色', width: 150, templet: function(d){
+          // 后端UserSerializer提供 role_names 字段（数组）
+          var names = [];
+          if (Array.isArray(d.role_names)) {
+            names = d.role_names;
+          } else if (Array.isArray(d.roles)) {
+            names = d.roles.map(function(r){ return r.name || r.code || r; });
+          } else if (typeof d.role_names === 'string') {
+            names = d.role_names.split(',');
           }
-          return roleNames.join(', ') || '-';
+          return (names && names.length) ? names.join(', ') : '-';
         }}
       ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
-      ,{field: 'createTime', title: '创建时间', width: 180, sort: true}
-      ,{field: 'lastLogin', title: '最后登录', width: 180, sort: true}
+      ,{field: 'create_time', title: '创建时间', width: 180, sort: true}
+      ,{field: 'last_login_time', title: '最后登录', width: 180, sort: true}
       ,{title: '操作', width: 220, align: 'center', toolbar: '#table-toolbar'}
     ]]
     ,page: true
     ,limit: RBACConfig.page.pageSize
     ,limits: RBACConfig.page.pageSizes
     ,loading: true
-  });
+  };
   
-  // 初始化角色选项
-  function initRoleOptions() {
+  // 仅使用后端API，统一由 rbac-api.js 构造 URL，避免出现重复斜杠
+  tableConfig.url = RBACConfig.api.baseUrl.replace(/\/?$/, '/') + 'users/';
+  tableConfig.headers = { 'Authorization': 'Bearer ' + localStorage.getItem(RBACConfig.login.tokenKey) };
+  // 后端列表接口已直接返回 {code:0, count, data: []}
+  tableConfig.parseData = function(res) {
+    return {
+      code: res.code === 0 ? 0 : 1,
+      msg: res.msg || res.message,
+      count: res.count || 0,
+      data: res.data || []
+    };
+  };
+  tableConfig.request = {
+    pageName: 'page',
+    limitName: 'page_size'
+  };
+  tableConfig.where = {};
+  
+  table.render(tableConfig);
+  
+  // 初始化角色选项（可选默认选中某个角色ID）
+  function initRoleOptions(selectedId) {
     var roleOptions = '<option value="">请选择角色</option>';
-    MockData.roles.forEach(function(role) {
-      if (role.status === 1) {
-        roleOptions += '<option value="' + role.id + '">' + role.name + '</option>';
+    RBACAPI.getRoleList({ page_size: 1000 }, function(resp){
+      var roles = resp.data || resp.results || [];
+      (roles || []).forEach(function(role){
+        if (role.status === 1 || role.is_active === 1 || role.is_active === true) {
+          roleOptions += '<option value="' + role.id + '">' + (role.name || role.code || ('#'+role.id)) + '</option>';
+        }
+      });
+      var $select = $('select[name="roleIds"]');
+      $select.html(roleOptions);
+      if (selectedId != null && selectedId !== '') {
+        $select.val(String(selectedId));
       }
+      form.render('select');
+    }, function(err){
+      var $select = $('select[name="roleIds"]');
+      $select.html(roleOptions);
+      if (selectedId != null && selectedId !== '') {
+        $select.val(String(selectedId));
+      }
+      form.render('select');
+      layer.msg(err || '加载角色失败', {icon: 2});
     });
-    $('select[name="roleIds"]').html(roleOptions);
-    form.render('select');
   }
   
-  // 搜索
+  // 搜索（直接传给后端）
   form.on('submit(search)', function(data){
     var field = data.field;
-    
-    // 过滤数据
-    var filteredData = userData.filter(function(item) {
-      var match = true;
-      
-      if (field.username && item.username.indexOf(field.username) === -1) {
-        match = false;
-      }
-      if (field.name && item.name.indexOf(field.name) === -1) {
-        match = false;
-      }
-      if (field.status !== '' && item.status != field.status) {
-        match = false;
-      }
-      
-      return match;
-    });
-    
-    // 重新渲染表格
     table.reload('user-table', {
-      data: filteredData
+      where: field,
+      page: { curr: 1 }
     });
-    
     return false;
   });
   
@@ -256,18 +271,25 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
     console.log('权限检查 user:add:', RBACAuth.hasPermission('user:add'));
     
     if (!RBACAuth.hasPermission('user:add')) {
-      layer.msg('您没有新增用户的权限', {icon: 2});
+      layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
       return;
     }
     
     initRoleOptions();
+    // 新增时要求必须填写密码
     $('#password-group').show();
+    $('input[name="password"]').attr('lay-verify', 'required').val('');
     
     layer.open({
       type: 1,
       title: '新增用户',
       content: $('#user-form'),
       area: ['600px', '500px'],
+      btn: ['确认新增', '取消'],
+      yes: function(){
+        // 触发表单的隐藏提交按钮，走统一的提交逻辑
+        $('button[lay-filter="user-submit"]').click();
+      },
       success: function(){
         form.val('user-form', {});
         form.render();
@@ -275,37 +297,36 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
     });
   });
   
-  // 批量删除
+  // 批量删除（后端）
   $('#batch-delete').on('click', function(){
     if (!RBACAuth.hasPermission('user:delete')) {
-      layer.msg('您没有删除用户的权限', {icon: 2});
+      layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
       return;
     }
-    
     var checkStatus = table.checkStatus('user-table');
-    var data = checkStatus.data;
-    
+    var data = checkStatus.data || [];
     if (data.length === 0) {
       layer.msg('请选择要删除的数据');
       return;
     }
-    
     layer.confirm('确定删除选中的 ' + data.length + ' 条数据？', {icon: 3, title:'提示'}, function(index){
-      // 执行删除操作
-      data.forEach(function(item) {
-        var idx = userData.findIndex(u => u.id === item.id);
-        if (idx > -1) {
-          userData.splice(idx, 1);
-        }
+      var remaining = data.length;
+      var hasError = false;
+      data.forEach(function(item){
+        RBACAPI.deleteUser(item.id, function(){
+          remaining--; if (remaining === 0) {
+            layer.close(index);
+            layer.msg(hasError ? '部分删除失败' : '删除成功');
+            table.reload('user-table');
+          }
+        }, function(){
+          hasError = true; remaining--; if (remaining === 0) {
+            layer.close(index);
+            layer.msg('删除完成，部分失败', {icon: 2});
+            table.reload('user-table');
+          }
+        });
       });
-      
-      // 重新渲染表格
-      table.reload('user-table', {
-        data: userData
-      });
-      
-      layer.close(index);
-      layer.msg('删除成功');
     });
   });
   
@@ -320,50 +341,90 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
     
     if(obj.event === 'edit'){
       if (!RBACAuth.hasPermission('user:edit')) {
-        layer.msg('您没有编辑用户的权限', {icon: 2});
+        layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
         return;
       }
       
-      initRoleOptions();
+      // 编辑时不校验密码
       $('#password-group').hide();
+      $('input[name="password"]').removeAttr('lay-verify').val('');
       
       layer.open({
         type: 1,
         title: '编辑用户',
         content: $('#user-form'),
         area: ['600px', '450px'],
+        btn: ['确认保存', '取消'],
+        yes: function(){
+          $('button[lay-filter="user-submit"]').click();
+        },
         success: function(){
-          form.val('user-form', {
-            id: data.id,
-            username: data.username,
-            name: data.name,
-            email: data.email,
-            phone: data.phone,
-            roleIds: data.roleIds[0] || '',
-            status: data.status
+          // 优先拉取后端详情，避免列表数据字段不一致
+          RBACAPI.getUser(data.id, function(resp){
+            var u = resp.data || {};
+            // 兼容多种字段命名
+            var roleIdsArr = Array.isArray(u.role_ids) ? u.role_ids
+              : (Array.isArray(u.roles) ? u.roles.map(function(r){ return r.id || r; }) : []);
+            var selectedRoleId = roleIdsArr && roleIdsArr.length ? roleIdsArr[0] : '';
+
+            // 先渲染角色下拉并选中
+            initRoleOptions(selectedRoleId);
+
+            form.val('user-form', {
+              id: u.id,
+              username: u.username || '',
+              name: u.name || u.full_name || '',
+              email: u.email || '',
+              phone: u.phone || u.mobile || '',
+              roleIds: selectedRoleId,
+              status: (u.status != null) ? u.status : (u.is_active ? 1 : 0)
+            });
+            form.render();
+          }, function(err){
+            // 回退：使用表格行数据（尽量容错）
+            var fallbackRoleId = (Array.isArray(data.role_ids) && data.role_ids[0])
+              || (Array.isArray(data.roles) && (data.roles[0]?.id || data.roles[0]))
+              || '';
+            initRoleOptions(fallbackRoleId);
+            form.val('user-form', {
+              id: data.id,
+              username: data.username || '',
+              name: data.name || data.full_name || '',
+              email: data.email || '',
+              phone: data.phone || data.mobile || '',
+              roleIds: fallbackRoleId,
+              status: (data.status != null) ? data.status : (data.is_active ? 1 : 0)
+            });
+            form.render();
+            layer.msg(err || '加载用户详情失败，已使用表格数据', {icon: 0});
           });
-          form.render();
         }
       });
     } else if(obj.event === 'del'){
       if (!RBACAuth.hasPermission('user:delete')) {
-        layer.msg('您没有删除用户的权限', {icon: 2});
+        layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
         return;
       }
       
       layer.confirm('确定删除该用户？', function(index){
-        var idx = userData.findIndex(u => u.id === data.id);
-        if (idx > -1) {
-          userData.splice(idx, 1);
-        }
-        
-        obj.del();
         layer.close(index);
-        layer.msg('删除成功');
+        // 调用后端API删除
+        var loadIndex = layer.load(2);
+        RBACAPI.deleteUser(data.id,
+          function(response) {
+            layer.close(loadIndex);
+            layer.msg(response.msg || '删除成功', {icon: 1});
+            table.reload('user-table');
+          },
+          function(errorMsg) {
+            layer.close(loadIndex);
+            layer.msg(errorMsg || '删除失败', {icon: 2});
+          }
+        );
       });
     } else if(obj.event === 'resetPwd'){
       if (!RBACAuth.hasPermission('user:edit')) {
-        layer.msg('您没有重置密码的权限', {icon: 2});
+        layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
         return;
       }
       
@@ -374,72 +435,77 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
     }
   });
   
-  // 状态切换
+  // 状态切换（后端）
   form.on('switch(status-switch)', function(obj){
     if (!RBACAuth.hasPermission('user:edit')) {
-      layer.msg('您没有修改用户状态的权限', {icon: 2});
+      layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
       // 恢复原状态
       obj.elem.checked = !obj.elem.checked;
       form.render('checkbox');
       return;
     }
-    
     var userId = this.value;
-    var status = obj.elem.checked ? 1 : 0;
-    
-    // 更新数据
-    var user = userData.find(u => u.id == userId);
-    if (user) {
-      user.status = status;
-    }
-    
-    layer.msg('状态修改成功');
+    var isActive = !!obj.elem.checked;
+    // 后端使用 status 字段（1 启用，0 禁用）
+    RBACAPI.updateUser(userId, { status: isActive ? 1 : 0 }, function(){
+      layer.msg('状态修改成功');
+    }, function(errorMsg){
+      // 失败回滚
+      obj.elem.checked = !obj.elem.checked;
+      form.render('checkbox');
+      layer.msg(errorMsg || '状态修改失败', {icon: 2});
+    });
   });
   
-  // 表单提交
+  // 表单提交（仅后端）
   form.on('submit(user-submit)', function(data){
     var field = data.field;
+    // 调用后端API
+    var loadIndex = layer.load(2);
+    var requestData = {
+      username: field.username,
+      name: field.name,
+      email: field.email,
+      phone: field.phone,
+      // 后端期望字段为 roles（ID 数组）
+      roles: field.roleIds ? [parseInt(field.roleIds)] : [],
+      status: parseInt(field.status)
+    };
     
-    if (field.id) {
-      // 编辑用户
-      var user = userData.find(u => u.id == field.id);
-      if (user) {
-        Object.assign(user, {
-          username: field.username,
-          name: field.name,
-          email: field.email,
-          phone: field.phone,
-          roleIds: [parseInt(field.roleIds)],
-          status: parseInt(field.status)
-        });
-      }
-      
-      layer.msg('用户信息修改成功');
-    } else {
-      // 新增用户
-      var newUser = {
-        id: userData.length > 0 ? Math.max(...userData.map(u => u.id)) + 1 : 1,
-        username: field.username,
-        name: field.name,
-        email: field.email,
-        phone: field.phone,
-        avatar: 'css/res/template/portrait.png',
-        roleIds: [parseInt(field.roleIds)],
-        status: parseInt(field.status),
-        createTime: new Date().toLocaleString(),
-        lastLogin: '-'
-      };
-      
-      userData.push(newUser);
-      layer.msg('用户添加成功');
+    if (!field.id && field.password) {
+      requestData.password = field.password;
     }
     
-    // 重新渲染表格
-    table.reload('user-table', {
-      data: userData
-    });
+    if (field.id) {
+      // 更新用户
+      RBACAPI.updateUser(field.id, requestData,
+        function(response) {
+          layer.close(loadIndex);
+          layer.msg(response.msg || '用户信息修改成功', {icon: 1});
+          table.reload('user-table');
+          layer.closeAll('page');
+        },
+        function(errorMsg) {
+          layer.close(loadIndex);
+          layer.msg(errorMsg || '修改失败', {icon: 2});
+        }
+      );
+    } else {
+      // 新增用户
+      RBACAPI.createUser(requestData,
+        function(response) {
+          layer.close(loadIndex);
+          layer.msg(response.msg || '用户添加成功', {icon: 1});
+          table.reload('user-table');
+          layer.closeAll('page');
+        },
+        function(errorMsg) {
+          layer.close(loadIndex);
+          layer.msg(errorMsg || '添加失败', {icon: 2});
+        }
+      );
+    }
     
-    layer.closeAll();
     return false;
   });
   

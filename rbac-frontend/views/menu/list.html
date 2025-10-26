@@ -41,7 +41,7 @@
     <div class="layui-card-header" style="position: relative; overflow: hidden;">
       <h3 style="float: left; margin: 0; line-height: 38px;">菜单列表</h3>
       <div style="float: right;">
-        <button class="layui-btn layui-btn-sm" id="add-menu">
+        <button class="layui-btn layui-btn-sm" id="add-menu" data-perm="menu:add">
           <i class="layui-icon layui-icon-add-1"></i> 新增菜单
         </button>
         <button class="layui-btn layui-btn-sm layui-btn-warm" id="sort-menu">
@@ -55,10 +55,17 @@
   </div>
 </div>
 
-<!-- 表格操作按钮模板 -->
+<!-- 表格操作按钮模板（不隐藏按钮，点击时再校验权限） -->
 <script type="text/html" id="table-toolbar">
   <a class="layui-btn layui-btn-xs" lay-event="edit">编辑</a>
   <a class="layui-btn layui-btn-warm layui-btn-xs" lay-event="addChild">添加子菜单</a>
+  <a class="layui-btn layui-btn-primary layui-btn-xs" lay-event="viewChildren">查看子菜单</a>
+  <a class="layui-btn layui-btn-danger layui-btn-xs" lay-event="del">删除</a>
+</script>
+
+<!-- 子菜单表格操作按钮模板（不隐藏按钮） -->
+<script type="text/html" id="child-table-toolbar">
+  <a class="layui-btn layui-btn-xs" lay-event="edit">编辑</a>
   <a class="layui-btn layui-btn-danger layui-btn-xs" lay-event="del">删除</a>
 </script>
 
@@ -148,8 +155,9 @@
 </div>
 
 <script src="../../assets/layui/layui.js"></script>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="../../data/config.js"></script>
-<script src="../../data/mock-data.js"></script>
+<script src="../../js/rbac-api.js"></script>
 <script src="../../js/rbac-auth.js"></script>
 
 <script>
@@ -159,22 +167,21 @@ layui.use(['table', 'form', 'layer'], function(){
   ,form = layui.form
   ,layer = layui.layer;
   
-  // 检查权限
-  if (!RBACAuth.hasPermission('menu:manage')) {
-    layer.msg('您没有访问该页面的权限', {icon: 2});
+  // 检查权限（应使用已有的权限码 menu:list）
+  if (!RBACAuth.hasPermission('menu:list')) {
+    layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
     return;
   }
+  // 不再隐藏顶栏按钮，点击时做权限校验
   
-  // 菜单数据（模拟数据）
-  var menuData = MockData.menus;
-  
-  // 构建树形数据
+  // 从后端加载菜单并构建树
+  var menuData = [];
   function buildTreeData(data) {
     var treeData = [];
     
     // 获取顶级菜单
     var topMenus = data.filter(function(m) {
-      return m.parentId === 0;
+      return m.parent_id === 0;
     }).sort(function(a, b) {
       return a.sort - b.sort;
     });
@@ -192,7 +199,7 @@ layui.use(['table', 'form', 'layer'], function(){
   function getChildren(data, parentId) {
     var children = [];
     var childMenus = data.filter(function(m) {
-      return m.parentId === parentId;
+      return m.parent_id === parentId;
     }).sort(function(a, b) {
       return a.sort - b.sort;
     });
@@ -207,11 +214,12 @@ layui.use(['table', 'form', 'layer'], function(){
   }
   
   // 渲染表格
-  var treeData = buildTreeData(menuData);
-  
-  table.render({
-    elem: '#menu-table'
-    ,data: treeData
+  function renderTable(data){
+    var treeData = buildTreeData(data || []);
+    table.render({
+      elem: '#menu-table'
+      ,id: 'menu-table'
+      ,data: treeData
     ,cols: [[
       {field: 'id', title: 'ID', width: 80}
       ,{field: 'title', title: '菜单名称', width: 200}
@@ -221,10 +229,31 @@ layui.use(['table', 'form', 'layer'], function(){
         }}
       ,{field: 'sort', title: '排序', width: 80}
       ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
-      ,{title: '操作', width: 250, align: 'center', toolbar: '#table-toolbar'}
+      ,{title: '操作', width: 340, align: 'center', toolbar: '#table-toolbar'}
     ]]
     ,page: false
     ,loading: true
+    });
+  }
+
+  // 子菜单弹窗容器
+  // 说明：该容器会被 layer 弹窗复用
+  var childDialogHtml = `
+    <div id="child-menu-dialog" style="display: none; padding: 10px 15px 15px;">
+      <table class="layui-hide" id="child-menu-table" lay-filter="child-menu-table"></table>
+    </div>`;
+  // 动态插入，避免与主表单冲突
+  if ($('#child-menu-dialog').length === 0) {
+    $('body').append(childDialogHtml);
+  }
+
+  // 初次加载
+  RBACAPI.getMenuList({ page_size: 1000 }, function(resp){
+    menuData = resp.data || resp.results || [];
+    renderTable(menuData);
+  }, function(err){
+    renderTable([]);
+    layer.msg(err || '加载菜单失败', {icon: 2});
   });
   
   // 初始化上级菜单选项
@@ -247,17 +276,18 @@ layui.use(['table', 'form', 'layer'], function(){
       });
     }
     
-    addOptions(treeData, 0);
+    var currentTree = buildTreeData(menuData || []);
+    addOptions(currentTree, 0);
     $('select[name="parentSelect"]').html(options);
     form.render('select');
   }
   
-  // 搜索
+  // 搜索（本地过滤当前已加载数据；如需后端搜索可替换为 table.reload+where）
   form.on('submit(search)', function(data){
     var field = data.field;
     
     // 过滤数据
-    var filteredData = menuData.filter(function(item) {
+    var filteredData = (menuData || []).filter(function(item) {
       var match = true;
       
       if (field.title && item.title.indexOf(field.title) === -1) {
@@ -270,19 +300,14 @@ layui.use(['table', 'form', 'layer'], function(){
       return match;
     });
     
-    // 重新构建树形数据
-    var newTreeData = buildTreeData(filteredData);
-    
-    // 重新渲染表格
-    table.reload('menu-table', {
-      data: newTreeData
-    });
+    renderTable(filteredData);
     
     return false;
   });
   
   // 新增菜单
   $('#add-menu').on('click', function(){
+    if (!RBACAuth.hasPermission('menu:add')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
     initParentOptions();
     
     layer.open({
@@ -290,6 +315,10 @@ layui.use(['table', 'form', 'layer'], function(){
       title: '新增菜单',
       content: $('#menu-form'),
       area: ['550px', '450px'],
+      btn: ['确认新增', '取消'],
+      yes: function(){
+        $('button[lay-filter="menu-submit"]').click();
+      },
       success: function(){
         form.val('menu-form', {});
         form.render();
@@ -302,11 +331,12 @@ layui.use(['table', 'form', 'layer'], function(){
     layer.msg('拖拽排序功能开发中...', {icon: 3});
   });
   
-  // 表格工具栏事件
+  // 表格工具栏事件（后端）
   table.on('tool(menu-table)', function(obj){
     var data = obj.data;
     
     if(obj.event === 'edit'){
+      if (!RBACAuth.hasPermission('menu:edit')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
       initParentOptions(data.id);
       
       layer.open({
@@ -314,10 +344,14 @@ layui.use(['table', 'form', 'layer'], function(){
         title: '编辑菜单',
         content: $('#menu-form'),
         area: ['550px', '450px'],
+        btn: ['确认保存', '取消'],
+        yes: function(){
+          $('button[lay-filter="menu-submit"]').click();
+        },
         success: function(){
           form.val('menu-form', {
             id: data.id,
-            parentSelect: data.parentId,
+            parentSelect: data.parent_id,
             title: data.title,
             icon: data.icon,
             href: data.href,
@@ -328,6 +362,7 @@ layui.use(['table', 'form', 'layer'], function(){
         }
       });
     } else if(obj.event === 'addChild'){
+      if (!RBACAuth.hasPermission('menu:add')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
       initParentOptions();
       
       layer.open({
@@ -335,6 +370,10 @@ layui.use(['table', 'form', 'layer'], function(){
         title: '添加子菜单',
         content: $('#menu-form'),
         area: ['550px', '450px'],
+        btn: ['确认新增', '取消'],
+        yes: function(){
+          $('button[lay-filter="menu-submit"]').click();
+        },
         success: function(){
           form.val('menu-form', {
             parentSelect: data.id
@@ -342,91 +381,158 @@ layui.use(['table', 'form', 'layer'], function(){
           form.render();
         }
       });
+    } else if(obj.event === 'viewChildren'){
+      // 打开子菜单查看弹窗
+      var parentId = data.id;
+      var parentTitle = data.title;
+
+      // 渲染子菜单表格
+      renderChildTable(parentId);
+
+      layer.open({
+        type: 1,
+        title: '子菜单 - ' + parentTitle,
+        content: $('#child-menu-dialog'),
+        area: ['800px', '480px'],
+        btn: ['关闭'],
+        yes: function(index){ layer.close(index); },
+        success: function(){ $('#child-menu-dialog').show(); },
+        end: function(){ $('#child-menu-dialog').hide(); }
+      });
     } else if(obj.event === 'del'){
+      if (!RBACAuth.hasPermission('menu:delete')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
       layer.confirm('确定删除该菜单？删除后其子菜单也将被删除！', function(index){
-        // 递归删除菜单及其子菜单
-        function deleteMenu(id) {
-          var children = menuData.filter(m => m.parentId === id);
-          children.forEach(function(child) {
-            deleteMenu(child.id);
+        RBACAPI.deleteMenu ? RBACAPI.deleteMenu(data.id, function(){
+          layer.close(index);
+          layer.msg('删除成功');
+          RBACAPI.getMenuList({ page_size: 1000 }, function(resp){ menuData = resp.data || resp.results || []; renderTable(menuData); });
+        }, function(err){ layer.close(index); layer.msg(err || '删除失败', {icon: 2}); }) : layer.msg('请实现后端删除菜单接口', {icon: 2});
+      });
+    }
+  });
+
+  // 渲染子菜单表格
+  function renderChildTable(parentId){
+    var children = (menuData || []).filter(function(item){ return item.parent_id === parentId; })
+      .sort(function(a, b){ return a.sort - b.sort; });
+
+    table.render({
+      elem: '#child-menu-table'
+      ,id: 'child-menu-table'
+      ,data: children
+      ,cols: [[
+        {field: 'id', title: 'ID', width: 80}
+        ,{field: 'title', title: '菜单名称', width: 220}
+        ,{field: 'icon', title: '图标', width: 180, templet: '#icon-tpl'}
+        ,{field: 'href', title: '链接', width: 220, templet: function(d){ return d.href || '<span style="color: #ccc;">-</span>'; }}
+        ,{field: 'sort', title: '排序', width: 80}
+        ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
+        ,{title: '操作', width: 180, align: 'center', toolbar: '#child-table-toolbar'}
+      ]]
+      ,page: false
+      ,loading: true
+    });
+  }
+
+  // 子菜单表格工具栏事件
+  table.on('tool(child-menu-table)', function(obj){
+    var data = obj.data;
+    if (obj.event === 'edit') {
+      if (!RBACAuth.hasPermission('menu:edit')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
+      initParentOptions(data.id);
+
+      layer.open({
+        type: 1,
+        title: '编辑菜单',
+        content: $('#menu-form'),
+        area: ['550px', '450px'],
+        btn: ['确认保存', '取消'],
+        yes: function(){ $('button[lay-filter="menu-submit"]').click(); },
+        success: function(){
+          form.val('menu-form', {
+            id: data.id,
+            parentSelect: data.parent_id,
+            title: data.title,
+            icon: data.icon,
+            href: data.href,
+            sort: data.sort,
+            status: data.status
           });
-          
-          var idx = menuData.findIndex(m => m.id === id);
-          if (idx > -1) {
-            menuData.splice(idx, 1);
-          }
+          form.render();
         }
-        
-        deleteMenu(data.id);
-        
-        // 重新构建并渲染表格
-        var newTreeData = buildTreeData(menuData);
-        table.reload('menu-table', {
-          data: newTreeData
-        });
-        
-        layer.close(index);
-        layer.msg('删除成功');
+      });
+    } else if (obj.event === 'del') {
+      if (!RBACAuth.hasPermission('menu:delete')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
+      layer.confirm('确定删除该菜单？删除后其子菜单也将被删除！', function(index){
+        RBACAPI.deleteMenu ? RBACAPI.deleteMenu(data.id, function(){
+          layer.close(index);
+          layer.msg('删除成功');
+          RBACAPI.getMenuList({ page_size: 1000 }, function(resp){
+            menuData = resp.data || resp.results || [];
+            renderTable(menuData);
+            // 若子菜单弹窗仍在，刷新其数据
+            if ($('#child-menu-dialog').is(':visible')) {
+              renderChildTable(data.parent_id);
+            }
+          });
+        }, function(err){ layer.close(index); layer.msg(err || '删除失败', {icon: 2}); }) : layer.msg('请实现后端删除菜单接口', {icon: 2});
       });
     }
   });
   
-  // 状态切换
+  // 状态切换（后端）
   form.on('switch(status-switch)', function(obj){
+    if (!RBACAuth.hasPermission('menu:edit')) {
+      layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
+      obj.elem.checked = !obj.elem.checked;
+      form.render('checkbox');
+      return;
+    }
     var menuId = this.value;
     var status = obj.elem.checked ? 1 : 0;
     
-    // 更新数据
-    var menu = menuData.find(m => m.id == menuId);
-    if (menu) {
-      menu.status = status;
+    if (RBACAPI.updateMenu) {
+      RBACAPI.updateMenu(menuId, { status: status }, function(){
+        layer.msg('状态修改成功');
+      }, function(err){ obj.elem.checked = !obj.elem.checked; form.render('checkbox'); layer.msg(err || '状态修改失败', {icon: 2}); });
+    } else {
+      layer.msg('请实现后端更新菜单接口', {icon: 2});
     }
-    
-    layer.msg('状态修改成功');
   });
   
-  // 表单提交
+  // 表单提交（后端）
   form.on('submit(menu-submit)', function(data){
     var field = data.field;
     
+    var payload = {
+      parent_id: parseInt(field.parentSelect),
+      title: field.title,
+      icon: field.icon,
+      href: field.href,
+      sort: parseInt(field.sort),
+      status: parseInt(field.status)
+    };
     if (field.id) {
-      // 编辑菜单
-      var menu = menuData.find(m => m.id == field.id);
-      if (menu) {
-        Object.assign(menu, {
-          parentId: parseInt(field.parentSelect),
-          title: field.title,
-          icon: field.icon,
-          href: field.href,
-          sort: parseInt(field.sort),
-          status: parseInt(field.status)
-        });
+      if (RBACAPI.updateMenu) {
+        RBACAPI.updateMenu(field.id, payload, function(){
+          layer.msg('菜单信息修改成功');
+          RBACAPI.getMenuList({ page_size: 1000 }, function(resp){ menuData = resp.data || resp.results || []; renderTable(menuData); });
+          layer.closeAll();
+        }, function(err){ layer.msg(err || '修改失败', {icon: 2}); });
+      } else {
+        layer.msg('请实现后端更新菜单接口', {icon: 2});
       }
-      
-      layer.msg('菜单信息修改成功');
     } else {
-      // 新增菜单
-      var newMenu = {
-        id: menuData.length > 0 ? Math.max(...menuData.map(m => m.id)) + 1 : 1,
-        parentId: parseInt(field.parentSelect),
-        title: field.title,
-        icon: field.icon,
-        href: field.href,
-        sort: parseInt(field.sort),
-        status: parseInt(field.status)
-      };
-      
-      menuData.push(newMenu);
-      layer.msg('菜单添加成功');
+      if (RBACAPI.createMenu) {
+        RBACAPI.createMenu(payload, function(){
+          layer.msg('菜单添加成功');
+          RBACAPI.getMenuList({ page_size: 1000 }, function(resp){ menuData = resp.data || resp.results || []; renderTable(menuData); });
+          layer.closeAll();
+        }, function(err){ layer.msg(err || '添加失败', {icon: 2}); });
+      } else {
+        layer.msg('请实现后端新增菜单接口', {icon: 2});
+      }
     }
-    
-    // 重新构建并渲染表格
-    var newTreeData = buildTreeData(menuData);
-    table.reload('menu-table', {
-      data: newTreeData
-    });
-    
-    layer.closeAll();
     return false;
   });
   

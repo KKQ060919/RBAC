@@ -44,7 +44,7 @@
     <div class="layui-card-header" style="position: relative; overflow: hidden;">
       <h3 style="float: left; margin: 0; line-height: 38px;">权限列表</h3>
       <div style="float: right;">
-        <button class="layui-btn layui-btn-sm" id="add-permission">
+        <button class="layui-btn layui-btn-sm" id="add-permission" data-perm="permission:add">
           <i class="layui-icon layui-icon-add-1"></i> 新增权限
         </button>
         <button class="layui-btn layui-btn-sm layui-btn-warm" id="expand-all">
@@ -61,12 +61,13 @@
   </div>
 </div>
 
-<!-- 表格操作按钮模板 -->
+<!-- 表格操作按钮模板（不隐藏按钮，点击时再校验权限） -->
 <script type="text/html" id="table-toolbar">
   <a class="layui-btn layui-btn-xs" lay-event="edit">编辑</a>
+  <a class="layui-btn layui-btn-normal layui-btn-xs" lay-event="viewChildren">查看子权限</a>
   <a class="layui-btn layui-btn-warm layui-btn-xs" lay-event="addChild">添加子权限</a>
   <a class="layui-btn layui-btn-danger layui-btn-xs" lay-event="del">删除</a>
-</script>
+  </script>
 
 <!-- 权限类型模板 -->
 <script type="text/html" id="type-tpl">
@@ -154,8 +155,9 @@
 </div>
 
 <script src="../../assets/layui/layui.js"></script>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="../../data/config.js"></script>
-<script src="../../data/mock-data.js"></script>
+<script src="../../js/rbac-api.js"></script>
 <script src="../../js/rbac-auth.js"></script>
 
 <script>
@@ -165,20 +167,16 @@ layui.use(['table', 'form', 'layer'], function(){
   ,form = layui.form
   ,layer = layui.layer;
   
-  // 检查权限
-  console.log('权限页面 - 开始权限检查');
-  var hasPermission = RBACAuth.hasPermission('permission:manage');
-  console.log('权限页面 - 权限检查结果:', hasPermission);
-  
-  if (!hasPermission) {
-    layer.msg('您没有访问该页面的权限', {icon: 2});
+  // 检查权限（与仪表盘快速操作保持一致）
+  if (!RBACAuth.checkPagePermission('permission/list')) {
     return;
   }
+  // 不再隐藏按钮，统一在点击时做权限校验
   
-  // 权限数据（模拟数据）
-  console.log('权限页面 - MockData对象:', MockData);
-  var permissionData = MockData.permissions;
-  console.log('权限页面 - 权限数据:', permissionData);
+  // 权限数据（后端）
+  var permissionData = [];
+  // 当前表格树数据（供上级选择下拉使用）
+  var currentTreeData = [];
   
   // 构建树形数据
   function buildTreeData(data) {
@@ -214,26 +212,73 @@ layui.use(['table', 'form', 'layer'], function(){
     return children;
   }
   
-  // 渲染表格
-  var treeData = buildTreeData(permissionData);
-  console.log('权限页面 - 构建的树形数据:', treeData);
+  // 在树结构中递归查找节点（兼容 parentId/parent_id）
+  function findPermissionNodeById(list, id){
+    if (!Array.isArray(list)) return null;
+    for (var i = 0; i < list.length; i++) {
+      var n = list[i];
+      if (n && Number(n.id) === Number(id)) return n;
+      if (n && n.children && n.children.length) {
+        var found = findPermissionNodeById(n.children, id);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
   
-  table.render({
-    elem: '#permission-table'
-    ,id: 'permission-table'
-    ,data: treeData
-    ,cols: [[
-      {field: 'id', title: 'ID', width: 80}
-      ,{field: 'name', title: '权限名称', width: 200}
-      ,{field: 'code', title: '权限代码', width: 200}
-      ,{field: 'type', title: '类型', width: 100, templet: '#type-tpl'}
-      ,{field: 'sort', title: '排序', width: 80}
-      ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
-      ,{title: '操作', width: 250, align: 'center', toolbar: '#table-toolbar'}
-    ]]
-    ,page: false
-    ,loading: true
-  });
+  // 将后端树形数据扁平化为列表
+  function flattenTree(nodes, out) {
+    if (!Array.isArray(nodes)) return;
+    nodes.forEach(function(n){
+      out.push({
+        id: n.id,
+        name: n.name,
+        code: n.code,
+        type: n.type,
+        parentId: n.parent_id || 0,
+        sort: n.sort,
+        status: n.status
+      });
+      if (n.children && n.children.length) {
+        flattenTree(n.children, out);
+      }
+    });
+  }
+
+  function renderTable(treeData) {
+    table.render({
+      elem: '#permission-table'
+      ,id: 'permission-table'
+      ,data: treeData
+      ,cols: [[
+        {field: 'id', title: 'ID', width: 80}
+        ,{field: 'name', title: '权限名称', width: 200}
+        ,{field: 'code', title: '权限代码', width: 200}
+        ,{field: 'type', title: '类型', width: 100, templet: '#type-tpl'}
+        ,{field: 'sort', title: '排序', width: 80}
+        ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
+        ,{title: '操作', width: 330, align: 'center', toolbar: '#table-toolbar'}
+      ]]
+      ,page: false
+      ,loading: true
+    });
+  }
+
+  // 首次加载后端树
+  function loadPermissionTree() {
+    RBACAPI.getPermissionTree(function(resp){
+      permissionData = (resp.data || []);
+      var normalized = [];
+      flattenTree(permissionData, normalized);
+      var treeData = buildTreeData(normalized);
+      currentTreeData = treeData;
+      renderTable(treeData);
+    }, function(err){
+      layer.msg(err || '加载权限数据失败', {icon: 2});
+      renderTable([]);
+    });
+  }
+  loadPermissionTree();
   
   // 初始化上级权限选项
   function initParentOptions(excludeId) {
@@ -255,38 +300,36 @@ layui.use(['table', 'form', 'layer'], function(){
       });
     }
     
-    addOptions(treeData, 0);
+    addOptions(currentTreeData, 0);
     $('select[name="parentSelect"]').html(options);
     form.render('select');
   }
   
-  // 搜索
+  // 搜索（请求后端，再构建树）
   form.on('submit(search)', function(data){
     var field = data.field;
-    
-    // 过滤数据
-    var filteredData = permissionData.filter(function(item) {
-      var match = true;
-      
-      if (field.name && item.name.indexOf(field.name) === -1) {
-        match = false;
-      }
-      if (field.code && item.code.indexOf(field.code) === -1) {
-        match = false;
-      }
-      if (field.type && item.type !== field.type) {
-        match = false;
-      }
-      
-      return match;
-    });
-    
-    // 重新构建树形数据
-    var newTreeData = buildTreeData(filteredData);
-    
-    // 重新渲染表格
-    table.reload('permission-table', {
-      data: newTreeData
+    var params = {};
+    var keywords = [];
+    if (field.name) keywords.push(field.name);
+    if (field.code) keywords.push(field.code);
+    if (keywords.length) params.search = keywords.join(' ');
+    if (field.type) params.type = field.type;
+    RBACAPI.getPermissionList(params, function(resp){
+      var list = resp.data || resp.results || [];
+      var normalized = list.map(function(p){ return {
+        id: p.id,
+        name: p.name,
+        code: p.code,
+        type: p.type,
+        parentId: p.parent_id || 0,
+        sort: p.sort,
+        status: p.status
+      }; });
+      var newTreeData = buildTreeData(normalized);
+      currentTreeData = newTreeData;
+      table.reload('permission-table', { data: newTreeData });
+    }, function(err){
+      layer.msg(err || '查询失败', {icon: 2});
     });
     
     return false;
@@ -294,6 +337,7 @@ layui.use(['table', 'form', 'layer'], function(){
   
   // 新增权限
   $('#add-permission').on('click', function(){
+    if (!RBACAuth.hasPermission('permission:add')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
     initParentOptions();
     
     layer.open({
@@ -301,6 +345,10 @@ layui.use(['table', 'form', 'layer'], function(){
       title: '新增权限',
       content: $('#permission-form'),
       area: ['500px', '450px'],
+      btn: ['确认新增', '取消'],
+      yes: function(){
+        $('button[lay-filter="permission-submit"]').click();
+      },
       success: function(){
         form.val('permission-form', {});
         form.render();
@@ -324,6 +372,7 @@ layui.use(['table', 'form', 'layer'], function(){
     var data = obj.data;
     
     if(obj.event === 'edit'){
+      if (!RBACAuth.hasPermission('permission:edit')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
       initParentOptions(data.id);
       
       layer.open({
@@ -331,6 +380,10 @@ layui.use(['table', 'form', 'layer'], function(){
         title: '编辑权限',
         content: $('#permission-form'),
         area: ['500px', '450px'],
+        btn: ['确认保存', '取消'],
+        yes: function(){
+          $('button[lay-filter="permission-submit"]').click();
+        },
         success: function(){
           form.val('permission-form', {
             id: data.id,
@@ -344,7 +397,61 @@ layui.use(['table', 'form', 'layer'], function(){
           form.render();
         }
       });
+    } else if(obj.event === 'viewChildren'){
+      // 在后端树或当前构建树中查找节点
+      function findNodeById(list, id){
+        if (!Array.isArray(list)) return null;
+        for (var i = 0; i < list.length; i++) {
+          var n = list[i];
+          if (n && Number(n.id) === Number(id)) return n;
+          if (n && n.children && n.children.length) {
+            var found = findNodeById(n.children, id);
+            if (found) return found;
+          }
+        }
+        return null;
+      }
+      function escapeHtml(str){
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+      function buildChildrenHtml(children, level){
+        if (!children || !children.length) return '<p style="color:#999;">暂无子权限</p>';
+        var indent = level * 16;
+        var html = '<ul style="list-style:none; padding-left:0; margin:6px 0 0 '+ indent +'px;">';
+        children.forEach(function(c){
+          html += '<li style="line-height:24px; display:flex; align-items:center; gap:8px;">'
+            + '<span style="flex:1;">'+ escapeHtml(c.name) +'</span>'
+            + '<span style="color:#999;">('+ escapeHtml(c.code) +')</span>'
+            + '<a href="javascript:;" class="layui-btn layui-btn-xs layui-btn-primary js-edit-permission" data-id="' + c.id + '">编辑</a>'
+            + '<a href="javascript:;" class="layui-btn layui-btn-xs layui-btn-danger js-del-permission" data-id="' + c.id + '">删除</a>'
+            + '</li>';
+          if (c.children && c.children.length) {
+            html += buildChildrenHtml(c.children, level + 1);
+          }
+        });
+        html += '</ul>';
+        return html;
+      }
+      var node = findNodeById(permissionData, data.id) || findNodeById(currentTreeData, data.id);
+      var contentHtml = '<div style="padding:12px 16px; max-height:60vh; overflow:auto;">'
+        + '<div style="margin-bottom:8px;"><strong>父权限：</strong>' + escapeHtml(data.name) + ' <span style="color:#999;">('+ escapeHtml(data.code) +')</span></div>'
+        + (node ? buildChildrenHtml(node.children || [], 0) : '<p style="color:#999;">未找到该权限的子节点</p>')
+        + '</div>';
+      layer.open({
+        type: 1,
+        title: '查看子权限',
+        area: ['520px','420px'],
+        shadeClose: true,
+        btn: ['关闭'],
+        content: contentHtml
+      });
     } else if(obj.event === 'addChild'){
+      if (!RBACAuth.hasPermission('permission:add')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
       initParentOptions();
       
       layer.open({
@@ -352,6 +459,10 @@ layui.use(['table', 'form', 'layer'], function(){
         title: '添加子权限',
         content: $('#permission-form'),
         area: ['500px', '450px'],
+        btn: ['确认新增', '取消'],
+        yes: function(){
+          $('button[lay-filter="permission-submit"]').click();
+        },
         success: function(){
           form.val('permission-form', {
             parentSelect: data.id
@@ -360,76 +471,108 @@ layui.use(['table', 'form', 'layer'], function(){
         }
       });
     } else if(obj.event === 'del'){
+      if (!RBACAuth.hasPermission('permission:delete')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
       layer.confirm('确定删除该权限？删除后其子权限也将被删除！', function(index){
-        // 递归删除权限及其子权限
-        function deletePermission(id) {
-          var children = permissionData.filter(p => p.parentId === id);
-          children.forEach(function(child) {
-            deletePermission(child.id);
-          });
-          
-          var idx = permissionData.findIndex(p => p.id === id);
-          if (idx > -1) {
-            permissionData.splice(idx, 1);
-          }
-        }
-        
-        deletePermission(data.id);
-        
-        // 重新构建并渲染表格
-        var newTreeData = buildTreeData(permissionData);
-        table.reload('permission-table', {
-          data: newTreeData
+        RBACAPI.deletePermission(data.id, function(){
+          layer.close(index);
+          layer.msg('删除成功');
+          loadPermissionTree();
+        }, function(err){
+          layer.close(index);
+          layer.msg(err || '删除失败', {icon: 2});
         });
-        
-        layer.close(index);
-        layer.msg('删除成功');
       });
     }
   });
   
-  // 表单提交
+  // 通用：基于节点打开编辑弹窗
+  function openEditPermissionByNode(node) {
+    if (!node) return;
+    initParentOptions(node.id);
+    layer.open({
+      type: 1,
+      title: '编辑权限',
+      content: $('#permission-form'),
+      area: ['500px', '450px'],
+      btn: ['确认保存', '取消'],
+      yes: function(){
+        $('button[lay-filter="permission-submit"]').click();
+      },
+      success: function(){
+        form.val('permission-form', {
+          id: node.id,
+          parentSelect: (node.parentId != null ? node.parentId : (node.parent_id || 0)),
+          name: node.name,
+          code: node.code,
+          type: node.type,
+          sort: node.sort,
+          status: node.status
+        });
+        form.render();
+      }
+    });
+  }
+  
+  // 弹窗中的“编辑”按钮委托事件
+  $(document).off('click', '.js-edit-permission').on('click', '.js-edit-permission', function(){
+    var id = Number($(this).data('id'));
+    var node = findPermissionNodeById(permissionData, id) || findPermissionNodeById(currentTreeData, id);
+    if (!node) {
+      layer.msg('未找到该权限', {icon: 2});
+      return;
+    }
+    openEditPermissionByNode(node);
+  });
+
+  // 弹窗中的“删除”按钮委托事件
+  $(document).off('click', '.js-del-permission').on('click', '.js-del-permission', function(){
+    if (!RBACAuth.hasPermission('permission:delete')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
+    var id = Number($(this).data('id'));
+    var $btn = $(this);
+    layer.confirm('确定删除该权限？删除后其子权限也将被删除！', function(index){
+      RBACAPI.deletePermission(id, function(){
+        layer.close(index);
+        layer.msg('删除成功');
+        // 刷新主表数据
+        loadPermissionTree();
+        // 尝试移除当前行，避免弹窗里仍显示已删除项
+        var $li = $btn.closest('li');
+        $li.remove();
+      }, function(err){
+        layer.close(index);
+        layer.msg(err || '删除失败', {icon: 2});
+      });
+    });
+  });
+  
+  // 表单提交（后端）
   form.on('submit(permission-submit)', function(data){
     var field = data.field;
-    
+    var payload = {
+      parent_id: parseInt(field.parentSelect) || 0,
+      name: field.name,
+      code: field.code,
+      type: field.type,
+      sort: parseInt(field.sort) || 1,
+      status: parseInt(field.status) || 1
+    };
     if (field.id) {
-      // 编辑权限
-      var permission = permissionData.find(p => p.id == field.id);
-      if (permission) {
-        Object.assign(permission, {
-          parentId: parseInt(field.parentSelect),
-          name: field.name,
-          code: field.code,
-          type: field.type,
-          sort: parseInt(field.sort),
-          status: parseInt(field.status)
-        });
-      }
-      
-      layer.msg('权限信息修改成功');
+      RBACAPI.updatePermission(field.id, payload, function(){
+        layer.msg('权限信息修改成功');
+        layer.closeAll();
+        loadPermissionTree();
+      }, function(err){
+        layer.msg(err || '修改失败', {icon: 2});
+      });
     } else {
-      // 新增权限
-      var newPermission = {
-        id: permissionData.length > 0 ? Math.max(...permissionData.map(p => p.id)) + 1 : 1,
-        parentId: parseInt(field.parentSelect),
-        name: field.name,
-        code: field.code,
-        type: field.type,
-        sort: parseInt(field.sort),
-        status: parseInt(field.status)
-      };
-      
-      permissionData.push(newPermission);
-      layer.msg('权限添加成功');
+      RBACAPI.createPermission(payload, function(){
+        layer.msg('权限添加成功');
+        layer.closeAll();
+        loadPermissionTree();
+      }, function(err){
+        layer.msg(err || '添加失败', {icon: 2});
+      });
     }
-    
-    // 重新构建并渲染表格
-    var newTreeData = buildTreeData(permissionData);
-    table.reload('permission-table', {
-      data: newTreeData
-    });
-    
-    layer.closeAll();
     return false;
   });
   

@@ -131,16 +131,14 @@
       </div>
     </div>
     
-    <div class="layui-form-item" style="text-align: center; margin-top: 20px;">
-      <button class="layui-btn" id="save-permissions">保存权限配置</button>
-      <button class="layui-btn layui-btn-primary" onclick="layer.closeAll()">取消</button>
-    </div>
+    
   </div>
 </div>
 
 <script src="../../assets/layui/layui.js"></script>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="../../data/config.js"></script>
-<script src="../../data/mock-data.js"></script>
+<script src="../../js/rbac-api.js"></script>
 <script src="../../js/rbac-auth.js"></script>
 
 <script>
@@ -153,20 +151,19 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
   
   // 检查权限
   if (!RBACAuth.hasPermission('role:list')) {
-    layer.msg('您没有访问该页面的权限', {icon: 2});
+    layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
     return;
   }
-  
-  // 角色数据（模拟数据）
-  var roleData = MockData.roles;
   
   // 当前编辑的角色ID
   var currentRoleId = null;
   
-  // 渲染表格
+  // 渲染表格（后端）
   table.render({
     elem: '#role-table'
-    ,data: roleData
+    ,id: 'role-table'
+    ,url: RBACConfig.api.baseUrl.replace(/\/?$/, '/') + 'roles/'
+    ,headers: { 'Authorization': 'Bearer ' + localStorage.getItem(RBACConfig.login.tokenKey) }
     ,cols: [[
       {type: 'checkbox', width: 50}
       ,{field: 'id', title: 'ID', width: 80, sort: true}
@@ -174,7 +171,7 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
       ,{field: 'code', title: '角色编码', width: 150}
       ,{field: 'description', title: '角色描述', width: 250}
       ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
-      ,{field: 'createTime', title: '创建时间', width: 180, sort: true}
+      ,{field: 'create_time', title: '创建时间', width: 180, sort: true}
       ,{title: '操作', width: 200, align: 'center', toolbar: '#table-toolbar'}
     ]]
     ,page: true
@@ -183,39 +180,17 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
     ,loading: true
   });
   
-  // 搜索
+  // 搜索（后端）
   form.on('submit(search)', function(data){
     var field = data.field;
-    
-    // 过滤数据
-    var filteredData = roleData.filter(function(item) {
-      var match = true;
-      
-      if (field.name && item.name.indexOf(field.name) === -1) {
-        match = false;
-      }
-      if (field.code && item.code.indexOf(field.code) === -1) {
-        match = false;
-      }
-      if (field.status !== '' && item.status != field.status) {
-        match = false;
-      }
-      
-      return match;
-    });
-    
-    // 重新渲染表格
-    table.reload('role-table', {
-      data: filteredData
-    });
-    
+    table.reload('role-table', { where: field, page: { curr: 1 } });
     return false;
   });
   
   // 新增角色
   $('#add-role').on('click', function(){
     if (!RBACAuth.hasPermission('role:add')) {
-      layer.msg('您没有新增角色的权限', {icon: 2});
+      layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
       return;
     }
     
@@ -224,6 +199,10 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
       title: '新增角色',
       content: $('#role-form'),
       area: ['500px', '400px'],
+      btn: ['确认新增', '取消'],
+      yes: function(){
+        $('button[lay-filter="role-submit"]').click();
+      },
       success: function(){
         form.val('role-form', {});
         form.render();
@@ -231,10 +210,10 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
     });
   });
   
-  // 批量删除
+  // 批量删除（后端）
   $('#batch-delete').on('click', function(){
     if (!RBACAuth.hasPermission('role:delete')) {
-      layer.msg('您没有删除角色的权限', {icon: 2});
+      layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
       return;
     }
     
@@ -247,21 +226,14 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
     }
     
     layer.confirm('确定删除选中的 ' + data.length + ' 条数据？', {icon: 3, title:'提示'}, function(index){
-      // 执行删除操作
-      data.forEach(function(item) {
-        var idx = roleData.findIndex(r => r.id === item.id);
-        if (idx > -1) {
-          roleData.splice(idx, 1);
-        }
+      var left = data.length; var anyErr = false;
+      data.forEach(function(item){
+        RBACAPI.deleteRole(item.id, function(){
+          left--; if (!left) { layer.close(index); table.reload('role-table'); layer.msg(anyErr? '部分失败' : '删除成功'); }
+        }, function(){
+          anyErr = true; left--; if (!left) { layer.close(index); table.reload('role-table'); layer.msg('删除完成，部分失败', {icon: 2}); }
+        });
       });
-      
-      // 重新渲染表格
-      table.reload('role-table', {
-        data: roleData
-      });
-      
-      layer.close(index);
-      layer.msg('删除成功');
     });
   });
   
@@ -271,7 +243,7 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
     
     if(obj.event === 'edit'){
       if (!RBACAuth.hasPermission('role:edit')) {
-        layer.msg('您没有编辑角色的权限', {icon: 2});
+        layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
         return;
       }
       
@@ -280,6 +252,10 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
         title: '编辑角色',
         content: $('#role-form'),
         area: ['500px', '400px'],
+        btn: ['确认保存', '取消'],
+        yes: function(){
+          $('button[lay-filter="role-submit"]').click();
+        },
         success: function(){
           form.val('role-form', {
             id: data.id,
@@ -293,85 +269,115 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
       });
     } else if(obj.event === 'del'){
       if (!RBACAuth.hasPermission('role:delete')) {
-        layer.msg('您没有删除角色的权限', {icon: 2});
+        layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
         return;
       }
       
       layer.confirm('确定删除该角色？', function(index){
-        var idx = roleData.findIndex(r => r.id === data.id);
-        if (idx > -1) {
-          roleData.splice(idx, 1);
-        }
-        
-        obj.del();
-        layer.close(index);
-        layer.msg('删除成功');
+        RBACAPI.deleteRole(data.id, function(){
+          layer.close(index);
+          layer.msg('删除成功');
+          table.reload('role-table');
+        }, function(err){
+          layer.close(index);
+          layer.msg(err || '删除失败', {icon: 2});
+        });
       });
     } else if(obj.event === 'permission'){
       if (!RBACAuth.hasPermission('role:edit')) {
-        layer.msg('您没有配置权限的权限', {icon: 2});
+        layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
         return;
       }
       
       currentRoleId = data.id;
       $('#role-name-display').text(data.name);
-      
-      // 生成权限树
-      generatePermissionTree(data.permissionIds || []);
-      
+      // 打开弹窗
       layer.open({
         type: 1,
         title: '权限配置 - ' + data.name,
         content: $('#permission-form'),
-        area: ['500px', '450px']
+        area: ['500px', '450px'],
+        btn: ['确认保存', '取消'],
+        yes: function(){
+          savePermissions();
+        }
+      });
+
+      // 拉取最新角色详情，使用最新权限渲染，避免使用表格旧缓存
+      RBACAPI.getRole(currentRoleId, function(resp){
+        var roleDetail = (resp && resp.data) || {};
+        generatePermissionTree(roleDetail.permissions || []);
+      }, function(){
+        // 回退到当前行数据，保证最少可用
+        generatePermissionTree(data.permissions || []);
       });
     }
   });
   
   // 生成权限树
   function generatePermissionTree(selectedIds) {
-    var permissionData = [];
-    
-    // 获取顶级权限
-    var topPermissions = MockData.permissions.filter(function(p) {
-      return p.parentId === 0 && p.status === 1;
-    });
-    
-    topPermissions.forEach(function(topPerm) {
-      var children = [];
-      
-      // 获取子权限
-      var childPermissions = MockData.permissions.filter(function(p) {
-        return p.parentId === topPerm.id && p.status === 1;
+    // 兼容后端返回的多种形式：数字ID、字符串ID、对象数组[{id:1}, ...]
+    function toIdList(list){
+      var result = [];
+      (list || []).forEach(function(item){
+        if (item == null) return;
+        var t = typeof item;
+        if (t === 'number') { result.push(item); return; }
+        if (t === 'string') { var n = parseInt(item, 10); if (!isNaN(n)) result.push(n); return; }
+        if (Array.isArray(item)) { result = result.concat(toIdList(item)); return; }
+        if (t === 'object') {
+          var cand = item.id != null ? item.id : (item.pk != null ? item.pk : (item.value != null ? item.value : item.permission_id));
+          var n2 = parseInt(cand, 10);
+          if (!isNaN(n2)) result.push(n2);
+        }
       });
-      
-      childPermissions.forEach(function(childPerm) {
-        children.push({
-          title: childPerm.name,
-          id: childPerm.id,
-          checked: selectedIds.includes(childPerm.id)
+      // 去重
+      var uniq = {};
+      var out = [];
+      for (var i = 0; i < result.length; i++) { var k = String(result[i]); if (!uniq[k]) { uniq[k] = 1; out.push(result[i]); } }
+      return out;
+    }
+    var selectedSet = new Set(toIdList(selectedIds));
+    
+    function normalize(nodes){
+      return (nodes || []).map(function(n){
+        var node = {
+          id: n.id,
+          title: n.title || n.name || n.code || '未命名',
+          spread: true,
+          checked: selectedSet.has(Number(n.id))
+        };
+        if (n.children && n.children.length){
+          node.children = normalize(n.children);
+        }
+        return node;
+      });
+    }
+    
+    RBACAPI.getPermissionTree(function(resp){
+      var data = normalize(resp.data || []);
+      tree.render({
+        elem: '#permission-tree',
+        data: data,
+        showCheckbox: true,
+        // 仅通过图标控制展开折叠，避免点标题引发误操作
+        onlyIconControl: true,
+        id: 'permission-tree'
+      });
+      // 阻止点击标题文字触发勾选，做到“只看不选”
+      $('#permission-tree').off('click.blockCheck', '.layui-tree-main .layui-tree-txt')
+        .on('click.blockCheck', '.layui-tree-main .layui-tree-txt', function(e){
+          e.stopPropagation();
         });
-      });
-      
-      permissionData.push({
-        title: topPerm.name,
-        id: topPerm.id,
-        checked: selectedIds.includes(topPerm.id),
-        children: children.length > 0 ? children : undefined
-      });
-    });
-    
-    // 渲染权限树
-    tree.render({
-      elem: '#permission-tree',
-      data: permissionData,
-      showCheckbox: true,
-      id: 'permission-tree'
+    }, function(){
+      tree.render({ elem: '#permission-tree', data: [], showCheckbox: true, onlyIconControl: true, id: 'permission-tree' });
+      $('#permission-tree').off('click.blockCheck', '.layui-tree-main .layui-tree-txt')
+        .on('click.blockCheck', '.layui-tree-main .layui-tree-txt', function(e){ e.stopPropagation(); });
     });
   }
   
-  // 保存权限配置
-  $('#save-permissions').on('click', function(){
+  // 保存权限配置（对接 RBACAPI.updateRole）
+  function savePermissions(){
     if (!currentRoleId) return;
     
     var checkedData = tree.getChecked('permission-tree');
@@ -388,21 +394,22 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
     }
     
     getCheckedIds(checkedData);
+    // 去重，避免父子节点重复导致后端集合不稳定
+    permissionIds = Array.from(new Set(permissionIds));
     
-    // 更新角色权限
-    var role = roleData.find(r => r.id === currentRoleId);
-    if (role) {
-      role.permissionIds = permissionIds;
-    }
-    
-    layer.msg('权限配置保存成功');
-    layer.closeAll();
-  });
+    RBACAPI.updateRole(currentRoleId, { permissions: permissionIds }, function(){
+      layer.msg('权限配置保存成功');
+      layer.closeAll();
+      table.reload('role-table');
+    }, function(err){
+      layer.msg(err || '保存失败', {icon: 2});
+    });
+  }
   
-  // 状态切换
+  // 状态切换（后端）
   form.on('switch(status-switch)', function(obj){
     if (!RBACAuth.hasPermission('role:edit')) {
-      layer.msg('您没有修改角色状态的权限', {icon: 2});
+      layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
       // 恢复原状态
       obj.elem.checked = !obj.elem.checked;
       form.render('checkbox');
@@ -411,55 +418,36 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
     
     var roleId = this.value;
     var status = obj.elem.checked ? 1 : 0;
-    
-    // 更新数据
-    var role = roleData.find(r => r.id == roleId);
-    if (role) {
-      role.status = status;
-    }
-    
-    layer.msg('状态修改成功');
+    RBACAPI.updateRole(roleId, { status: status }, function(){
+      layer.msg('状态修改成功');
+    }, function(err){
+      obj.elem.checked = !obj.elem.checked; form.render('checkbox');
+      layer.msg(err || '状态修改失败', {icon: 2});
+    });
   });
   
-  // 表单提交
+  // 表单提交（后端）
   form.on('submit(role-submit)', function(data){
     var field = data.field;
-    
+    var payload = {
+      name: field.name,
+      code: field.code,
+      description: field.description,
+      status: parseInt(field.status)
+    };
     if (field.id) {
-      // 编辑角色
-      var role = roleData.find(r => r.id == field.id);
-      if (role) {
-        Object.assign(role, {
-          name: field.name,
-          code: field.code,
-          description: field.description,
-          status: parseInt(field.status)
-        });
-      }
-      
-      layer.msg('角色信息修改成功');
+      RBACAPI.updateRole(field.id, payload, function(){
+        layer.msg('角色信息修改成功', {icon: 1});
+        table.reload('role-table');
+        layer.closeAll();
+      }, function(err){ layer.msg(err || '修改失败', {icon: 2}); });
     } else {
-      // 新增角色
-      var newRole = {
-        id: roleData.length > 0 ? Math.max(...roleData.map(r => r.id)) + 1 : 1,
-        name: field.name,
-        code: field.code,
-        description: field.description,
-        status: parseInt(field.status),
-        permissionIds: [],
-        createTime: new Date().toLocaleString()
-      };
-      
-      roleData.push(newRole);
-      layer.msg('角色添加成功');
+      RBACAPI.createRole(payload, function(){
+        layer.msg('角色添加成功', {icon: 1});
+        table.reload('role-table');
+        layer.closeAll();
+      }, function(err){ layer.msg(err || '添加失败', {icon: 2}); });
     }
-    
-    // 重新渲染表格
-    table.reload('role-table', {
-      data: roleData
-    });
-    
-    layer.closeAll();
     return false;
   });
   

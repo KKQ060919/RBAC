@@ -139,8 +139,9 @@
 </div>
 
 <script src="../../assets/layui/layui.js"></script>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="../../data/config.js"></script>
-<script src="../../data/mock-data.js"></script>
+<script src="../../js/rbac-api.js"></script>
 <script src="../../js/rbac-auth.js"></script>
 
 <script>
@@ -158,127 +159,114 @@ layui.use(['form', 'layer', 'upload'], function(){
   
   var currentUser = RBACAuth.getCurrentUser();
   
-  // 初始化用户信息
+  // 初始化用户信息（仅后端）
   function initUserInfo() {
-    // 从模拟数据中获取详细用户信息
-    var userDetail = MockData.users.find(function(u) {
-      return u.username === currentUser.username;
-    });
-    
-    if (userDetail) {
-      // 获取角色名称
-      var roleNames = [];
-      if (userDetail.roleIds && userDetail.roleIds.length > 0) {
-        userDetail.roleIds.forEach(function(roleId) {
-          var role = MockData.roles.find(function(r) {
-            return r.id === roleId;
+    // 调用后端API获取用户信息
+    var loadIndex = layer.load(2);
+    RBACAPI.getUserProfile(
+      function(response) {
+        layer.close(loadIndex);
+        if (response.code === 0 && response.data) {
+          var userDetail = response.data;
+          
+          // 填充表单
+          form.val('profile-form', {
+            username: userDetail.username,
+            name: userDetail.name,
+            email: userDetail.email,
+            phone: userDetail.phone,
+            role: (function(){
+              try {
+                var roles = JSON.parse(localStorage.getItem('rbac_roles')||'[]');
+                return roles.map(function(r){return r.name || r.code;}).join(', ') || '-';
+              } catch(e) { return '-'; }
+            })(),
+            createTime: userDetail.create_time || userDetail.createTime || ''
           });
-          if (role) roleNames.push(role.name);
-        });
+          
+          if (userDetail.avatar) {
+            $('#user-avatar').attr('src', userDetail.avatar);
+          } else {
+            // 若后端无头像但本地缓存有，则使用本地缓存
+            try {
+              var cached = JSON.parse(localStorage.getItem('rbac_user')||'{}');
+              if (cached && cached.avatar) {
+                $('#user-avatar').attr('src', cached.avatar);
+              }
+            } catch(e) {}
+          }
+        }
+      },
+      function(errorMsg) {
+        layer.close(loadIndex);
+        layer.msg(errorMsg || '获取用户信息失败', {icon: 2});
       }
-      
-      // 填充表单
-      form.val('profile-form', {
-        username: userDetail.username,
-        name: userDetail.name,
-        email: userDetail.email,
-        phone: userDetail.phone,
-        role: roleNames.join(', ') || '-',
-        createTime: userDetail.createTime
-      });
-      
-      // 设置头像
-      if (userDetail.avatar) {
-        $('#user-avatar').attr('src', '../../' + userDetail.avatar);
-      }
-    } else {
-      // 如果没有找到详细信息，使用基本信息
-      form.val('profile-form', {
-        username: currentUser.username,
-        name: currentUser.name,
-        role: currentUser.role
-      });
-    }
+    );
   }
   
-  // 初始化登录日志
-  function initLoginLogs() {
-    var logs = [
-      {
-        loginTime: '2024-10-24 09:00:00',
-        ip: '192.168.1.100',
-        browser: 'Chrome 118.0',
-        os: 'Windows 10',
-        status: '成功'
-      },
-      {
-        loginTime: '2024-10-23 17:30:00',
-        ip: '192.168.1.100',
-        browser: 'Chrome 118.0',
-        os: 'Windows 10',
-        status: '成功'
-      },
-      {
-        loginTime: '2024-10-23 09:15:00',
-        ip: '192.168.1.101',
-        browser: 'Firefox 119.0',
-        os: 'Windows 10',
-        status: '成功'
-      },
-      {
-        loginTime: '2024-10-22 14:20:00',
-        ip: '192.168.1.100',
-        browser: 'Chrome 118.0',
-        os: 'Windows 10',
-        status: '成功'
-      },
-      {
-        loginTime: '2024-10-22 08:45:00',
-        ip: '192.168.1.105',
-        browser: 'Safari 17.0',
-        os: 'macOS',
-        status: '失败'
-      }
-    ];
-    
-    var html = '';
-    logs.forEach(function(log) {
-      var statusClass = log.status === '成功' ? 'layui-bg-green' : 'layui-bg-red';
-      html += '<tr>'
-           + '<td>' + log.loginTime + '</td>'
-           + '<td>' + log.ip + '</td>'
-           + '<td>' + log.browser + '</td>'
-           + '<td>' + log.os + '</td>'
-           + '<td><span class="layui-badge ' + statusClass + '">' + log.status + '</span></td>'
-           + '</tr>';
-    });
-    
-    $('#login-logs').html(html);
-  }
+  // 加载最近登录日志（后端可选：若已提供接口）
+  (function loadLoginLogs(){
+    if (!window.RBACAPI || !RBACAPI.getLoginLogs) return;
+    RBACAPI.getLoginLogs({ page_size: 10 }, function(resp){
+      var rows = '';
+      (resp.data || resp.results || []).forEach(function(log){
+        var statusText = (log.status_text || log.status || '').toString();
+        var statusClass = (/成功|success|1/i).test(statusText) ? 'layui-bg-green' : 'layui-bg-gray';
+        rows += '<tr>'
+          + '<td>' + (log.create_time || log.time || '') + '</td>'
+          + '<td>' + (log.ip || '') + '</td>'
+          + '<td>' + (log.user_agent || log.browser || '') + '</td>'
+          + '<td>' + (log.os || '') + '</td>'
+          + '<td><span class="layui-badge ' + statusClass + '">' + (statusText || '-') + '</span></td>'
+          + '</tr>';
+      });
+      if (rows) $('#login-logs').html(rows);
+    }, function(){});
+  })();
   
   // 头像上传
   upload.render({
     elem: '#upload-avatar'
-    ,url: '/upload/avatar' // 实际项目中需要配置真实的上传接口
+    ,url: '/api/auth/upload_avatar/'
+    ,method: 'post'
+    ,field: 'file'
     ,accept: 'images'
+    ,acceptMime: 'image/*'
+    ,exts: 'jpg|jpeg|png|gif'
     ,size: 2048 // 2MB
+    ,headers: (function(){
+      var token = localStorage.getItem(RBACConfig.login.tokenKey);
+      return token ? { 'rbac_token': token, 'Authorization': 'Bearer ' + token } : {};
+    })()
     ,before: function(obj){
-      // 预读本地文件，如果是多张，则会遍历。(不支持ie8/9)
       obj.preview(function(index, file, result){
         $('#user-avatar').attr('src', result);
       });
     }
     ,done: function(res){
-      // 上传成功
-      if(res.code == 0){
-        layer.msg('头像上传成功');
+      if(res && res.code === 0){
+        var avatarUrl = (res.data && res.data.avatar) ? res.data.avatar : '';
+        if (avatarUrl) {
+          $('#user-avatar').attr('src', avatarUrl);
+          // 更新本地用户信息
+          try {
+            var u = RBACAuth.getCurrentUser ? RBACAuth.getCurrentUser() : (JSON.parse(localStorage.getItem('rbac_user')||'{}'));
+            u.avatar = avatarUrl;
+            if (RBACAuth.updateCurrentUser) RBACAuth.updateCurrentUser(u);
+            else localStorage.setItem('rbac_user', JSON.stringify(u));
+            // 通知父页面（index.html）刷新头部头像
+            if (window.parent && window.parent.$) {
+              window.parent.$('#header-user-avatar').attr('src', avatarUrl);
+            }
+          } catch(e) {}
+        }
+        layer.msg(res.msg || '头像上传成功', {icon: 1});
       } else {
-        layer.msg('上传失败：' + res.msg, {icon: 2});
+        layer.msg((res && res.msg) ? ('上传失败：' + res.msg) : '上传失败', {icon: 2});
       }
     }
     ,error: function(){
-      // 演示环境，模拟上传成功
-      layer.msg('演示环境，头像已更新（模拟）');
+      layer.msg('上传失败，请稍后重试', {icon: 2});
     }
   });
   
@@ -286,32 +274,35 @@ layui.use(['form', 'layer', 'upload'], function(){
   form.on('submit(profile-submit)', function(data){
     var field = data.field;
     
-    // 更新用户信息
-    var userDetail = MockData.users.find(function(u) {
-      return u.username === currentUser.username;
+    // 调用后端API更新用户信息
+    var loadIndex = layer.load(2);
+    RBACAPI.updateUserProfile({
+      name: field.name,
+      email: field.email,
+      phone: field.phone
+    },
+    function(response) {
+      layer.close(loadIndex);
+      layer.msg(response.msg || '个人信息修改成功', {icon: 1});
+      
+      // 更新本地存储的用户信息
+      currentUser.name = field.name;
+      if (RBACAuth.updateCurrentUser) {
+        RBACAuth.updateCurrentUser(currentUser);
+      } else {
+        try { localStorage.setItem('rbac_user', JSON.stringify(currentUser)); } catch(e) {}
+      }
+    },
+    function(errorMsg) {
+      layer.close(loadIndex);
+      layer.msg(errorMsg || '个人信息修改失败', {icon: 2});
     });
-    
-    if (userDetail) {
-      userDetail.name = field.name;
-      userDetail.email = field.email;
-      userDetail.phone = field.phone;
-    }
-    
-    // 更新本地存储的用户信息
-    var updatedUser = Object.assign({}, currentUser, {
-      name: field.name
-    });
-    
-    localStorage.setItem('rbac_user', JSON.stringify(updatedUser));
-    
-    layer.msg('个人资料更新成功', {icon: 1});
     
     return false;
   });
   
   // 初始化数据
   initUserInfo();
-  initLoginLogs();
   
   // 表单渲染
   form.render();

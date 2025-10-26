@@ -820,12 +820,24 @@ layui.define('view', function(exports){
     admin.delResize();
   });
   
-  //页面跳转
-  $body.on('click', '*[lay-href]', function(){
+  //页面跳转（增加RBAC权限校验）
+  $body.on('click', '*[lay-href]', function(e){
     var othis = $(this)
-    ,href = othis.attr('lay-href')
+    ,href = othis.attr('lay-href') || ''
     ,router = layui.router();
-    
+
+    // RBAC 前置拦截：无权限则阻止跳转
+    try {
+      if (window.RBACAuth && typeof RBACAuth.checkPagePermission === 'function') {
+        // lay-href 已是规范化路由（如 user/list、dashboard）
+        if (!RBACAuth.checkPagePermission(href)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return false;
+        }
+      }
+    } catch(err) {}
+
     admin.tabsPage.elem = othis;
     //admin.prevRouter[router.path[0]] = router.href; //记录上一次各菜单的路由信息
 

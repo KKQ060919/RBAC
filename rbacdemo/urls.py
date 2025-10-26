@@ -15,7 +15,7 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, re_path
+from django.urls import path, re_path, include
 from django.views.generic import TemplateView
 from django.conf import settings
 from django.conf.urls.static import static
@@ -51,6 +51,11 @@ urlpatterns = [
     # 支持不带.html后缀的路径
     re_path(r'^(?P<path>dashboard|user/list|role/list|permission/list|profile/info|profile/password|menu/list)$', ViewsPageView.as_view(), name='views_pages_no_ext'),
     
+    # API路由
+    path('api/', include('rbac.urls')),
+    # 兼容旧版/静态前端使用的 /json/ 前缀，映射到相同的API
+    path('json/', include('rbac.urls')),
+    
     path('admin/', admin.site.urls),
 ]
 
@@ -63,3 +68,5 @@ if settings.DEBUG:
     urlpatterns += static('data/', document_root=settings.BASE_DIR / 'rbac-frontend' / 'data')
     urlpatterns += static('json/', document_root=settings.BASE_DIR / 'rbac-frontend' / 'json')
     urlpatterns += static('images/', document_root=settings.BASE_DIR / 'rbac-frontend' / 'images')
+    # 媒体文件（用户上传）
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

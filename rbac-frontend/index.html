@@ -31,6 +31,7 @@
         <ul class="layui-nav layui-layout-right" lay-filter="layadmin-layout-right">
           <li class="layui-nav-item" lay-unselect>
             <a lay-href="javascript:;">
+              <img id="header-user-avatar" class="layui-nav-img" src="css/res/template/portrait.png" style="border-radius: 50%;" />
               <cite id="header-user-name">用户</cite>
             </a>
             <dl class="layui-nav-child">
@@ -98,8 +99,9 @@
   </div>
 
   <script src="assets/layui/layui.js"></script>
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
   <script src="data/config.js"></script>
-  <script src="data/mock-data.js"></script>
+  <script src="js/rbac-api.js"></script>
   <script src="js/rbac-auth.js"></script>
   <script src="lib/layui-setter.js"></script>
   <script src="lib/view.js"></script>
@@ -123,9 +125,77 @@
       return;
     }
 
-    // 获取用户信息
-    var currentUser = RBACAuth.getCurrentUser();
-    $('#header-user-name').text(currentUser.name);
+    // 初始化用户信息和权限
+    function initUserData(callback) {
+      // 从后端API获取用户信息
+      var loadIndex = layer.load(2, {shade: 0.1});
+      
+          RBACAPI.getUserInfo(
+        function(response) {
+          // 兼容后端返回结构：{ user, roles, permissions }
+          var data = response.data || {};
+          var user = data.user || {};
+          var roles = data.roles || [];
+          var permissions = data.permissions || [];
+
+          // 保存用户信息（保留后端标志位如 is_superuser）
+          var cachedUser = {
+            id: user.id,
+            username: user.username,
+            name: user.name,
+            email: user.email
+          };
+          // 记录最近一次登录时间，供前端显示
+          if (user.last_login_time) {
+            cachedUser.last_login_time = user.last_login_time;
+          }
+          if (typeof user.is_superuser !== 'undefined') {
+            cachedUser.is_superuser = user.is_superuser;
+          }
+          if (typeof user.is_staff !== 'undefined') {
+            cachedUser.is_staff = user.is_staff;
+          }
+          if (user.avatar) {
+            cachedUser.avatar = user.avatar;
+          }
+          localStorage.setItem('rbac_user', JSON.stringify(cachedUser));
+
+          // 保存权限和角色
+          localStorage.setItem('rbac_permissions', JSON.stringify(permissions));
+          localStorage.setItem('rbac_roles', JSON.stringify(roles));
+
+          // 从后端拉取菜单
+          RBACAPI.getUserMenus(function(menusResp){
+            // menusResp.data 已被标准化为数组
+            var menus = Array.isArray(menusResp.data) ? menusResp.data : (menusResp.data && menusResp.data.menus ? menusResp.data.menus : []);
+            localStorage.setItem('rbac_menus', JSON.stringify(menus));
+
+            // 更新页面显示
+            var avatar = user.avatar || (function(){ try { return (JSON.parse(localStorage.getItem('rbac_user')||'{}')||{}).avatar; } catch(e){ return ''; } })() || 'css/res/template/portrait.png';
+            $('#header-user-avatar').attr('src', avatar);
+            $('#header-user-name').text(user.name || user.username || '用户');
+            layer.close(loadIndex);
+            if (callback) callback();
+          }, function(){
+            // 菜单获取失败也不阻塞后续
+            var avatar = user.avatar || (function(){ try { return (JSON.parse(localStorage.getItem('rbac_user')||'{}')||{}).avatar; } catch(e){ return ''; } })() || 'css/res/template/portrait.png';
+            $('#header-user-avatar').attr('src', avatar);
+            $('#header-user-name').text(user.name || user.username || '用户');
+            layer.close(loadIndex);
+            if (callback) callback();
+          });
+        },
+        function(errorMsg) {
+          layer.close(loadIndex);
+          layer.msg(errorMsg || '获取用户信息失败', {icon: 2});
+          
+          // 如果是401错误，跳转到登录页
+          RBACAuth.logout(function() {
+            RBACAuth.redirectToLogin();
+          });
+        }
+      );
+    }
 
     // 生成菜单
     function generateMenu() {
@@ -133,7 +203,40 @@
       console.log('当前用户菜单:', menus);
       console.log('当前用户:', RBACAuth.getCurrentUser());
       var menuHtml = '';
-      
+
+      var normalize = function(p){
+        if (!p) return '';
+        p = String(p).replace(/^\/+/, '');
+        var m = p.match(/^views\/(.+?)\.html$/);
+        if (m && m[1]) return m[1];
+        return p.replace(/\.html$/, '');
+      };
+
+      // 若菜单中已存在首页（标题为“首页”或指向 dashboard），则不再重复注入固定首页
+      var hasHome = false;
+      (function checkHome(list){
+        (list || []).forEach(function(item){
+          var title = (item && item.title) || '';
+          var href = normalize(item && item.href);
+          if (title === '首页' || href === 'dashboard') {
+            hasHome = true;
+          }
+          if (!hasHome && item && item.children && item.children.length) {
+            checkHome(item.children);
+          }
+        });
+      })(menus);
+
+      if (!hasHome) {
+        // 固定添加“首页”入口
+        menuHtml += '<li class="layui-nav-item">';
+        menuHtml += '<a lay-href="dashboard" lay-tips="首页" lay-direction="2">';
+        menuHtml += '<i class="layui-icon layui-icon-home"></i>';
+        menuHtml += '<cite>首页</cite>';
+        menuHtml += '</a>';
+        menuHtml += '</li>';
+      }
+
       menus.forEach(function(menu) {
         if (menu.children && menu.children.length > 0) {
           menuHtml += '<li class="layui-nav-item">';
@@ -146,7 +249,8 @@
           
           menu.children.forEach(function(child) {
             menuHtml += '<dd>';
-            menuHtml += '<a lay-href="' + child.href + '">';
+            var childHref = normalize(child.href);
+            menuHtml += '<a lay-href="' + childHref + '">';
             menuHtml += '<i class="layui-icon ' + child.icon + '"></i>';
             menuHtml += '<cite>' + child.title + '</cite>';
             menuHtml += '</a>';
@@ -157,7 +261,8 @@
           menuHtml += '</li>';
         } else {
           menuHtml += '<li class="layui-nav-item">';
-          menuHtml += '<a lay-href="' + menu.href + '" lay-tips="' + menu.title + '" lay-direction="2">';
+          var topHref = normalize(menu.href);
+          menuHtml += '<a lay-href="' + topHref + '" lay-tips="' + menu.title + '" lay-direction="2">';
           menuHtml += '<i class="layui-icon ' + menu.icon + '"></i>';
           menuHtml += '<cite>' + menu.title + '</cite>';
           menuHtml += '</a>';
@@ -178,8 +283,26 @@
       }
     }
 
-    // 初始化菜单
-    generateMenu();
+    // 初始化用户数据和菜单
+    initUserData(function() {
+      // 若本地无菜单，主动向后端拉取一次（避免首次登录本地为空）
+      var cachedMenus = [];
+      try { cachedMenus = JSON.parse(localStorage.getItem('rbac_menus') || '[]'); } catch(e) {}
+      if (!cachedMenus || cachedMenus.length === 0) {
+        if (window.RBACAPI) {
+          RBACAPI.getUserMenus(function(resp){
+            try { localStorage.setItem('rbac_menus', JSON.stringify(resp.data || [])); } catch(e){}
+            generateMenu();
+          }, function(){
+            generateMenu();
+          });
+        } else {
+          generateMenu();
+        }
+      } else {
+        generateMenu();
+      }
+    });
 
     // 菜单点击事件
     element.on('nav(layadmin-system-side-menu)', function(elem){
@@ -189,12 +312,12 @@
       if (href && href !== 'javascript:;') {
         // 检查页面权限
         if (!RBACAuth.checkPagePermission(href)) {
-          layer.msg('没有访问权限', {icon: 2});
           return false;
         }
         
-        // 加载页面内容
-        loadPage(href);
+        // 统一走 hash，便于联动菜单与历史
+        location.hash = href;
+        activateMenuByHref(href);
       }
     });
 
@@ -206,27 +329,25 @@
       if (href && href !== 'javascript:;') {
         // 检查页面权限
         if (!RBACAuth.checkPagePermission(href)) {
-          layer.msg('没有访问权限', {icon: 2});
           return false;
         }
         
-        // 加载页面内容
-        loadPage(href);
+        // 统一走 hash，便于联动菜单与历史
+        location.hash = href;
+        activateMenuByHref(href);
       }
     });
     
     // 页面加载函数
     function loadPage(url) {
       console.log('加载页面:', url);
-      
-      // 构建完整的页面URL
-      var fullUrl = url;
-      if (!url.startsWith('views/') && !url.endsWith('.html')) {
-        fullUrl = 'views/' + url + '.html';
-      }
-      
+
+      // 归一化并解码路由，统一生成视图路径
+      var route = normalizeRoute(url);
+      var fullUrl = 'views/' + route + '.html';
+
       console.log('完整URL:', fullUrl);
-      
+
       var iframe = $('#LAY_app_body .layadmin-iframe');
       if (iframe.length > 0) {
         iframe.attr('src', fullUrl);
@@ -234,24 +355,60 @@
       } else {
         console.error('未找到iframe容器');
       }
+
+      // 同步侧边菜单激活态
+      activateMenuByHref(route);
     }
     
     // 对外暴露以便子页面/外部调用
     window.loadPage = loadPage;
 
+    // 归一化路由（URL解码、去掉开头/、去掉views/和.html）
+    function normalizeRoute(path) {
+      var p = String(path || '');
+      try { p = decodeURIComponent(p); } catch(e) {}
+      p = p.replace(/^\/+/, '');
+      if (p.indexOf('views/') === 0) p = p.substring(6);
+      p = p.replace(/\.html$/, '');
+      return p;
+    }
+
+    // 激活侧边菜单项并展开父级
+    function activateMenuByHref(href) {
+      var route = normalizeRoute(href);
+      var menu = $('#LAY-system-side-menu');
+      if (!menu.length) return;
+
+      var link = menu.find('a[lay-href="' + route + '"]');
+      // 清理旧状态
+      menu.find('.layui-this').removeClass('layui-this');
+      menu.find('.layui-nav-itemed').removeClass('layui-nav-itemed');
+
+      if (!link.length) return; // 菜单可能未配置该路由
+
+      var dd = link.closest('dd');
+      var li = link.closest('li.layui-nav-item');
+      if (dd.length) {
+        dd.addClass('layui-this');
+        if (li.length) li.addClass('layui-nav-itemed');
+      } else if (li.length) {
+        li.addClass('layui-this');
+      }
+    }
+
     // 根据 location.hash 变化加载页面（兼容 lay-href、标签点击等场景）
     function handleHashChange() {
       var raw = (location.hash || '').replace(/^#/, '');
-      // 兼容以 / 开头
-      var route = raw.replace(/^\//, '');
+      // 兼容以 / 开头，并做统一解码归一化
+      var route = normalizeRoute(raw.replace(/^\//, ''));
       if (!route) return; // 空哈希忽略
 
       // 权限校验
       if (!RBACAuth.checkPagePermission(route)) {
-        layer.msg('没有访问权限', {icon: 2});
         return;
       }
       loadPage(route);
+      activateMenuByHref(route);
     }
     
     $(window).on('hashchange', handleHashChange);
@@ -262,12 +419,11 @@
       if (data.type === 'openTab' && data.href) {
         var href = String(data.href).replace(/^\//, '');
         if (!RBACAuth.checkPagePermission(href)) {
-          layer.msg('没有访问权限', {icon: 2});
           return;
         }
-        loadPage(href);
-        // 同步哈希，便于前进/后退与标签联动
+        // 统一走哈希并联动菜单
         location.hash = href;
+        activateMenuByHref(href);
       }
     });
 
@@ -279,25 +435,14 @@
       e.stopPropagation(); // 阻止事件冒泡
       
       if (!RBACAuth.checkPagePermission('dashboard')) {
-        layer.msg('没有访问权限', {icon: 2});
         return false;
       }
       
       console.log('开始跳转到dashboard');
       
-      // 直接加载dashboard页面
-      var iframe = $('#LAY_app_body .layadmin-iframe');
-      if (iframe.length > 0) {
-        iframe.attr('src', 'views/dashboard.html');
-        console.log('已设置iframe src为dashboard');
-      }
-      
-      // 更新标签状态
-      $('#LAY_app_tabsheader li').removeClass('layui-this');
-      $('#LAY_app_tabsheader li[lay-id="dashboard"]').addClass('layui-this');
-      
-      // 更新hash
+      // 统一走哈希并联动菜单
       location.hash = 'dashboard';
+      activateMenuByHref('dashboard');
       
       
       return false;
@@ -307,7 +452,6 @@
     $(document).on('click', '.layui-breadcrumb .layui-icon-home', function(e){
       e.preventDefault();
       if (!RBACAuth.checkPagePermission('dashboard')) {
-        layer.msg('没有访问权限', {icon: 2});
         return;
       }
       loadPage('dashboard');
@@ -454,20 +598,28 @@
           });
         break;
         case 'about':
-          layer.open({
-            type: 1,
-            title: '关于系统',
-            content: '<div style="padding: 20px;">'
-                   + '<p>系统名称：RBAC权限管理系统</p>'
-                   + '<p>系统版本：1.0.0</p>'
-                   + '<p>开发框架：LayUI</p>'
-                   + '<p>当前用户：' + currentUser.name + '</p>'
-                   + '<p>用户角色：' + currentUser.role + '</p>'
-                   + '<p>登录时间：' + currentUser.loginTime + '</p>'
-                   + '</div>',
-            area: ['400px', '300px'],
-            resize: false
-          });
+          (function(){
+            var u = (RBACAuth && RBACAuth.getCurrentUser) ? (RBACAuth.getCurrentUser() || {}) : {};
+            var roles = [];
+            try { roles = JSON.parse(localStorage.getItem('rbac_roles') || '[]'); } catch(e) {}
+            var roleText = (roles || []).map(function(r){ return (r && (r.name || r.code)) ? (r.name || r.code) : (r || ''); }).filter(Boolean).join('，');
+            var loginTime = u.last_login_time || '';
+
+            layer.open({
+              type: 1,
+              title: '关于系统',
+              content: '<div style="padding: 20px;">'
+                     + '<p>系统名称：RBAC权限管理系统</p>'
+                     + '<p>系统版本：1.0.0</p>'
+                     + '<p>开发框架：LayUI</p>'
+                     + '<p>当前用户：' + (u.name || u.username || '用户') + '</p>'
+                     + '<p>用户角色：' + (roleText || '--') + '</p>'
+                     + '<p>登录时间：' + (loginTime || '--') + '</p>'
+                     + '</div>',
+              area: ['400px', '300px'],
+              resize: false
+            });
+          })();
         break;
         case 'shade':
           $('body').addClass('layadmin-side-shrink');
