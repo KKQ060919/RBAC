@@ -127,6 +127,15 @@
       </div>
       <div class="layui-col-md6">
         <div class="layui-form-item">
+          <label class="layui-form-label">权限代码</label>
+          <div class="layui-input-block">
+            <input type="text" name="permission_code" placeholder="如：user:list（可为空）" autocomplete="off" class="layui-input">
+            <div style="margin-top: 5px; font-size: 12px; color: #999;">绑定后端权限码，授予该权限的用户可见；为空则按固定映射判断</div>
+          </div>
+        </div>
+      </div>
+      <div class="layui-col-md6">
+        <div class="layui-form-item">
           <label class="layui-form-label">状态</label>
           <div class="layui-input-block">
             <input type="radio" name="status" value="1" title="启用" checked>
@@ -226,6 +235,9 @@ layui.use(['table', 'form', 'layer'], function(){
       ,{field: 'icon', title: '图标', width: 200, templet: '#icon-tpl'}
       ,{field: 'href', title: '链接', width: 200, templet: function(d){
           return d.href || '<span style="color: #ccc;">-</span>';
+        }}
+      ,{field: 'permission_code', title: '权限代码', width: 160, templet: function(d){
+          return d.permission_code || '<span style="color: #ccc;">-</span>';
         }}
       ,{field: 'sort', title: '排序', width: 80}
       ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
@@ -349,12 +361,14 @@ layui.use(['table', 'form', 'layer'], function(){
           $('button[lay-filter="menu-submit"]').click();
         },
         success: function(){
+          form.val('menu-form', {});
           form.val('menu-form', {
             id: data.id,
             parentSelect: data.parent_id,
             title: data.title,
             icon: data.icon,
             href: data.href,
+            permission_code: data.permission_code,
             sort: data.sort,
             status: data.status
           });
@@ -375,9 +389,8 @@ layui.use(['table', 'form', 'layer'], function(){
           $('button[lay-filter="menu-submit"]').click();
         },
         success: function(){
-          form.val('menu-form', {
-            parentSelect: data.id
-          });
+          form.val('menu-form', {});
+          form.val('menu-form', { parentSelect: data.id });
           form.render();
         }
       });
@@ -449,12 +462,14 @@ layui.use(['table', 'form', 'layer'], function(){
         btn: ['确认保存', '取消'],
         yes: function(){ $('button[lay-filter="menu-submit"]').click(); },
         success: function(){
+          form.val('menu-form', {});
           form.val('menu-form', {
             id: data.id,
             parentSelect: data.parent_id,
             title: data.title,
             icon: data.icon,
             href: data.href,
+            permission_code: data.permission_code,
             sort: data.sort,
             status: data.status
           });
@@ -509,6 +524,7 @@ layui.use(['table', 'form', 'layer'], function(){
       title: field.title,
       icon: field.icon,
       href: field.href,
+      permission_code: field.permission_code,
       sort: parseInt(field.sort),
       status: parseInt(field.status)
     };

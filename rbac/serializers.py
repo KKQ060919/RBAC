@@ -110,7 +110,7 @@ class MenuSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Menu
-        fields = ['id', 'title', 'icon', 'href', 'parent_id', 'sort', 'status', 
+        fields = ['id', 'title', 'icon', 'href', 'permission_code', 'parent_id', 'sort', 'status', 
                   'children', 'create_time', 'update_time']
         read_only_fields = ['id', 'create_time', 'update_time']
     

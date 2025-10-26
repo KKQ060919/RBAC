@@ -153,44 +153,32 @@ window.RBACAuth = {
     // 允许 dashboard 和 profile/*
     if (page === 'dashboard' || page.indexOf('profile/') === 0) return true;
 
-    // 1) 优先基于“页面 -> 权限码”的映射做精确校验，避免后端未按权限过滤菜单时放行
-    // 仅维护必要映射；无映射则回退到菜单校验
-    var routePermissionMap = {
-      'user/list': 'user:list',
-      'role/list': 'role:list',
-      'menu/list': 'menu:list',
-      'permission/list': 'permission:list',
-      // 业务页面
-      '快递柜': 'locker:view',
-      '美团': 'meituan:view'
-    };
-    var requiredCode = routePermissionMap[page];
-    try { console.log('[RBAC] route map code:', requiredCode); } catch(e){}
-    if (requiredCode) {
-      var ok = this.hasPermission(requiredCode);
-      try { console.log('[RBAC] hasPermission("' + requiredCode + '") =>', ok); } catch(e){}
-      if (!ok) {
-        layui.layer && layui.layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
-        return false;
-      }
-      return true;
-    }
-
-    // 2) 回退：从本地菜单判断访问权限
+    // 动态：从本地菜单中解析当前页面所需的 permission_code 并校验
     try {
       var menus = JSON.parse(localStorage.getItem('rbac_menus') || '[]');
+      var requiredCode = null;
       var allowed = false;
       var visit = function(list){
         for (var i = 0; i < list.length; i++) {
           var m = list[i];
-      var href = normalize(m.href);
-          if (href && href === page) { allowed = true; return; }
+          var href = normalize(m.href);
+          if (href && href === page) {
+            // 命中页面节点：若带有 permission_code 则按权限校验
+            requiredCode = (m.permission_code || '').trim();
+            if (requiredCode) {
+              allowed = RBACAuth.hasPermission(requiredCode);
+            } else {
+              // 未配置权限码的纯页面（不建议）默认允许
+              allowed = true;
+            }
+            return;
+          }
           if (m.children && m.children.length) visit(m.children);
           if (allowed) return;
         }
       };
       visit(menus || []);
-      try { console.log('[RBAC] fallback by menus allowed =', allowed, ', page =', page); } catch(e){}
+      try { console.log('[RBAC] menu-derived check:', { page: page, required: requiredCode, allowed: allowed }); } catch(e){}
       if (!allowed) {
         layui.layer && layui.layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
       }

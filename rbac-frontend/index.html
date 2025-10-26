@@ -41,6 +41,17 @@
               <dd layadmin-event="logout" style="text-align: center;"><a>退出</a></dd>
             </dl>
           </li>
+          <!-- 调试：快速清缓存与打印权限/菜单 -->
+          <li class="layui-nav-item layui-hide-xs" lay-unselect>
+            <a href="javascript:;" layadmin-event="rbac-clear-cache" title="清缓存并刷新">
+              <i class="layui-icon layui-icon-delete"></i>
+            </a>
+          </li>
+          <li class="layui-nav-item layui-hide-xs" lay-unselect>
+            <a href="javascript:;" layadmin-event="rbac-print" title="打印权限/菜单">
+              <i class="layui-icon layui-icon-survey"></i>
+            </a>
+          </li>
           <li class="layui-nav-item layui-hide-xs" lay-unselect>
             <a href="javascript:;" layadmin-event="about">
               <i class="layui-icon layui-icon-more-vertical"></i>
@@ -611,7 +622,6 @@
               content: '<div style="padding: 20px;">'
                      + '<p>系统名称：RBAC权限管理系统</p>'
                      + '<p>系统版本：1.0.0</p>'
-                     + '<p>开发框架：LayUI</p>'
                      + '<p>当前用户：' + (u.name || u.username || '用户') + '</p>'
                      + '<p>用户角色：' + (roleText || '--') + '</p>'
                      + '<p>登录时间：' + (loginTime || '--') + '</p>'
@@ -620,6 +630,36 @@
               resize: false
             });
           })();
+        break;
+        case 'rbac-clear-cache':
+          try { localStorage.removeItem('rbac_menus'); } catch(e) {}
+          try { localStorage.removeItem('rbac_permissions'); } catch(e) {}
+          layer.msg('已清除菜单/权限缓存，正在刷新…', {icon: 1});
+          setTimeout(function(){ location.reload(); }, 300);
+        break;
+        case 'rbac-print':
+          try {
+            var perms = [];
+            try { perms = JSON.parse(localStorage.getItem('rbac_permissions') || '[]'); } catch(e) {}
+            console.log('当前权限码：', (perms || []).map(function(p){ return p && p.code ? p.code : p; }));
+            if (window.RBACAPI && typeof RBACAPI.getUserMenus === 'function') {
+              RBACAPI.getUserMenus(function(r){
+                console.log('实时拉取的菜单：', r && r.data);
+                layer.msg('已在控制台打印权限/菜单', {icon: 1});
+              }, function(err){
+                console.error('获取菜单失败：', err);
+                var cacheMenus = [];
+                try { cacheMenus = JSON.parse(localStorage.getItem('rbac_menus') || '[]'); } catch(e2) {}
+                console.log('本地缓存的菜单：', cacheMenus);
+                layer.msg('菜单接口失败，已打印本地缓存', {icon: 2});
+              });
+            } else {
+              var menus = [];
+              try { menus = JSON.parse(localStorage.getItem('rbac_menus') || '[]'); } catch(e3) {}
+              console.log('本地缓存的菜单：', menus);
+              layer.msg('已在控制台打印权限/菜单（使用缓存）', {icon: 1});
+            }
+          } catch(e) {}
         break;
         case 'shade':
           $('body').addClass('layadmin-side-shrink');

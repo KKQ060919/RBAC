@@ -341,13 +341,15 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
     
     function normalize(nodes){
       return (nodes || []).map(function(n){
+        var hasChildren = Array.isArray(n.children) && n.children.length > 0;
         var node = {
           id: n.id,
           title: n.title || n.name || n.code || '未命名',
           spread: true,
-          checked: selectedSet.has(Number(n.id))
+          // 关键：仅对子节点（叶子）回显选中，避免父节点选中导致整棵子树被全选
+          checked: !hasChildren && selectedSet.has(Number(n.id))
         };
-        if (n.children && n.children.length){
+        if (hasChildren){
           node.children = normalize(n.children);
         }
         return node;
@@ -383,12 +385,14 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
     var checkedData = tree.getChecked('permission-tree');
     var permissionIds = [];
     
-    // 递归获取所有选中的权限ID
+    // 递归获取所有选中的权限ID（仅保存叶子节点，避免父节点选中导致子节点全选回显）
     function getCheckedIds(nodes) {
       nodes.forEach(function(node) {
-        permissionIds.push(node.id);
-        if (node.children) {
+        var hasChildren = Array.isArray(node.children) && node.children.length > 0;
+        if (hasChildren) {
           getCheckedIds(node.children);
+        } else {
+          permissionIds.push(node.id);
         }
       });
     }

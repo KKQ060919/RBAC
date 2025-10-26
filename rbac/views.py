@@ -716,17 +716,8 @@ class MenuViewSet(viewsets.ModelViewSet):
             menus = Menu.objects.filter(status=1).order_by('sort', 'id')
         else:
             # 根据用户权限过滤：仅返回其拥有对应页面权限的菜单
-            # 约定：页面菜单与权限的映射如下（与前端 routePermissionMap 保持一致）
-            href_to_perm = {
-                'views/user/list.html': 'user:list',
-                'views/role/list.html': 'role:list',
-                'views/menu/list.html': 'menu:list',
-                'views/permission/list.html': 'permission:list',
-                'views/dashboard.html': None,  # 仪表盘默认放行
-                # 业务页面
-                'views/快递柜.html': 'locker:view',
-                'views/美团.html': 'meituan:view',
-            }
+            # 完全动态：优先使用菜单自身的 permission_code 判定可见性
+            # 不再依赖硬编码的 href -> permission 对照
             # 用户拥有的权限码集合
             user_perm_codes = set(
                 Permission.objects.filter(
@@ -740,7 +731,7 @@ class MenuViewSet(viewsets.ModelViewSet):
 
             # 过滤规则：
             # - 没有 href 的目录菜单先保留，后续若无子节点会被剔除
-            # - 有 href 的页面菜单，若映射到权限码且用户不具备，则剔除
+            # - 若菜单配置了 permission_code 且用户不具备，则剔除
             def allow(menu: Menu) -> bool:
                 # 优先使用菜单自身绑定的权限码
                 perm_code = (getattr(menu, 'permission_code', '') or '').strip()
@@ -750,40 +741,65 @@ class MenuViewSet(viewsets.ModelViewSet):
                 href = (menu.href or '').strip()
                 if not href:
                     return True
-                perm = href_to_perm.get(href)
-                if perm is None:
-                    # 对未显式映射的视图页面默认拒绝，避免绕过
-                    if href.startswith('views/'):
-                        return False
-                    return True
-                return perm in user_perm_codes
+                # 对未配置 permission_code 的 views/* 页面，默认拒绝，避免绕过
+                if href.startswith('views/'):
+                    return False
+                # 其它非视图链接（外链等）默认放行
+                return True
 
-            # 构建 id -> 节点
+            # 建立 id -> menu 映射，便于自底向上补全目录
+            menu_by_id = {m.id: m for m in all_menus}
+
+            # 第一步：判定直接可见的菜单（页面或目录）
+            allowed_ids = {m.id for m in all_menus if allow(m)}
+
+            # 第二步：为所有可见节点补全到根的祖先目录
+            include_ids = set(allowed_ids)
+            for mid in list(allowed_ids):
+                cur = menu_by_id.get(mid)
+                # 向上回溯，将父级目录加入可见集合（即使目录自身未授权）
+                while cur and getattr(cur, 'parent_id', 0):
+                    pid = cur.parent_id
+                    parent = menu_by_id.get(pid)
+                    if not parent:
+                        break
+                    if pid not in include_ids:
+                        include_ids.add(pid)
+                    cur = parent
+
+            # 构建 id -> 节点，仅包含需要展示的节点
             menu_map = {}
             for m in all_menus:
-                if allow(m):
+                if m.id in include_ids:
                     menu_map[m.id] = {
                         'id': m.id,
                         'title': m.title,
                         'icon': m.icon,
                         'href': m.href,
+                        'permission_code': getattr(m, 'permission_code', ''),
                         'parent_id': m.parent_id,
                         'children': []
                     }
 
-            # 组树，仅挂接允许的子节点
+            # 组树：仅当父节点也在 include_ids 时挂接
             tree = []
             for node in list(menu_map.values()):
                 pid = node.get('parent_id')
-                if not pid or pid not in menu_map:
+                if pid in (0, None):
                     tree.append(node)
-                else:
+                elif pid in menu_map:
                     menu_map[pid]['children'].append(node)
-            
+
             # 递归剔除没有任何叶子页面的纯空目录
+            # 放宽：对带有 permission_code 的目录即使没有子叶也保留
             def has_visible_leaf(n: dict) -> bool:
+                # 页面叶子：只要存在 href 即可视为可见
                 if (n.get('href') or '').strip():
                     return True
+                # 目录节点：若自身绑定了权限码，则保留
+                if (n.get('permission_code') or '').strip():
+                    return True
+                # 否则仅当存在可见子节点时保留
                 kept_children = []
                 for c in n['children']:
                     if has_visible_leaf(c):
@@ -808,6 +824,7 @@ class MenuViewSet(viewsets.ModelViewSet):
                 'title': menu.title,
                 'icon': menu.icon,
                 'href': menu.href,
+                'permission_code': getattr(menu, 'permission_code', ''),
                 'children': []
             }
         for menu in menus:
