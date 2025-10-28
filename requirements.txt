@@ -6,3 +6,6 @@ PyJWT==2.10.1
 Faker==34.0.0
 requests==2.32.3
 
+# MySQL support
+mysqlclient==2.2.4
+
