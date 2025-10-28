@@ -245,11 +245,10 @@ layui.use(['table', 'form', 'layer'], function(){
     });
   }
 
-  function renderTable(treeData) {
-    table.render({
+  function renderTable() {
+    var tableConfig = {
       elem: '#permission-table'
       ,id: 'permission-table'
-      ,data: treeData
       ,cols: [[
         {field: 'id', title: 'ID', width: 80}
         ,{field: 'name', title: '权限名称', width: 200}
@@ -259,26 +258,41 @@ layui.use(['table', 'form', 'layer'], function(){
         ,{field: 'status', title: '状态', width: 100, templet: '#status-tpl'}
         ,{title: '操作', width: 330, align: 'center', toolbar: '#table-toolbar'}
       ]]
-      ,page: false
+      ,page: true
+      ,limit: RBACConfig.page.pageSize
+      ,limits: RBACConfig.page.pageSizes
       ,loading: true
-    });
+    };
+    // 使用后端分页接口（对齐用户列表页）
+    tableConfig.url = RBACConfig.api.baseUrl.replace(/\/?$/, '/') + 'permissions/';
+    tableConfig.headers = { 'Authorization': 'Bearer ' + localStorage.getItem(RBACConfig.login.tokenKey) };
+    tableConfig.parseData = function(res) {
+      var list = res.data || res.results || [];
+      return {
+        code: res.code === 0 ? 0 : 1,
+        msg: res.msg || res.message,
+        count: res.count != null ? res.count : (Array.isArray(list) ? list.length : 0),
+        data: list
+      };
+    };
+    tableConfig.request = { pageName: 'page', limitName: 'page_size' };
+    tableConfig.where = {};
+    table.render(tableConfig);
   }
 
-  // 首次加载后端树
+  // 首次加载后端树（用于上级选择和“查看子权限”）
   function loadPermissionTree() {
     RBACAPI.getPermissionTree(function(resp){
       permissionData = (resp.data || []);
-      var normalized = [];
-      flattenTree(permissionData, normalized);
-      var treeData = buildTreeData(normalized);
-      currentTreeData = treeData;
-      renderTable(treeData);
+      currentTreeData = permissionData;
     }, function(err){
       layer.msg(err || '加载权限数据失败', {icon: 2});
-      renderTable([]);
+      permissionData = [];
+      currentTreeData = [];
     });
   }
   loadPermissionTree();
+  renderTable();
   
   // 初始化上级权限选项
   function initParentOptions(excludeId) {
@@ -305,7 +319,7 @@ layui.use(['table', 'form', 'layer'], function(){
     form.render('select');
   }
   
-  // 搜索（请求后端，再构建树）
+  // 搜索（直接传参给后端分页）
   form.on('submit(search)', function(data){
     var field = data.field;
     var params = {};
@@ -314,24 +328,7 @@ layui.use(['table', 'form', 'layer'], function(){
     if (field.code) keywords.push(field.code);
     if (keywords.length) params.search = keywords.join(' ');
     if (field.type) params.type = field.type;
-    RBACAPI.getPermissionList(params, function(resp){
-      var list = resp.data || resp.results || [];
-      var normalized = list.map(function(p){ return {
-        id: p.id,
-        name: p.name,
-        code: p.code,
-        type: p.type,
-        parentId: p.parent_id || 0,
-        sort: p.sort,
-        status: p.status
-      }; });
-      var newTreeData = buildTreeData(normalized);
-      currentTreeData = newTreeData;
-      table.reload('permission-table', { data: newTreeData });
-    }, function(err){
-      layer.msg(err || '查询失败', {icon: 2});
-    });
-    
+    table.reload('permission-table', { where: params, page: { curr: 1 } });
     return false;
   });
   
@@ -350,8 +347,7 @@ layui.use(['table', 'form', 'layer'], function(){
         $('button[lay-filter="permission-submit"]').click();
       },
       success: function(){
-        form.val('permission-form', {});
-        form.render();
+        resetPermissionForm();
       }
     });
   });
@@ -385,16 +381,15 @@ layui.use(['table', 'form', 'layer'], function(){
           $('button[lay-filter="permission-submit"]').click();
         },
         success: function(){
-          form.val('permission-form', {
+          resetPermissionForm({
             id: data.id,
-            parentSelect: data.parentId,
+            parentSelect: (data.parentId != null ? data.parentId : (data.parent_id || 0)),
             name: data.name,
             code: data.code,
             type: data.type,
             sort: data.sort,
             status: data.status
           });
-          form.render();
         }
       });
     } else if(obj.event === 'viewChildren'){
@@ -464,10 +459,7 @@ layui.use(['table', 'form', 'layer'], function(){
           $('button[lay-filter="permission-submit"]').click();
         },
         success: function(){
-          form.val('permission-form', {
-            parentSelect: data.id
-          });
-          form.render();
+          resetPermissionForm({ parentSelect: data.id });
         }
       });
     } else if(obj.event === 'del'){
@@ -477,6 +469,7 @@ layui.use(['table', 'form', 'layer'], function(){
           layer.close(index);
           layer.msg('删除成功');
           loadPermissionTree();
+          table.reload('permission-table');
         }, function(err){
           layer.close(index);
           layer.msg(err || '删除失败', {icon: 2});
@@ -561,6 +554,8 @@ layui.use(['table', 'form', 'layer'], function(){
         layer.msg('权限信息修改成功');
         layer.closeAll();
         loadPermissionTree();
+        table.reload('permission-table');
+        resetPermissionForm();
       }, function(err){
         layer.msg(err || '修改失败', {icon: 2});
       });
@@ -569,6 +564,8 @@ layui.use(['table', 'form', 'layer'], function(){
         layer.msg('权限添加成功');
         layer.closeAll();
         loadPermissionTree();
+        table.reload('permission-table');
+        resetPermissionForm();
       }, function(err){
         layer.msg(err || '添加失败', {icon: 2});
       });
@@ -578,6 +575,25 @@ layui.use(['table', 'form', 'layer'], function(){
   
   // 表单渲染
   form.render();
+
+  // 显式重置权限表单
+  function resetPermissionForm(defaultValues){
+    var $form = $('#permission-form form');
+    if ($form.length && $form[0]) { $form[0].reset(); }
+    $form.find('input[name="id"]').val('');
+    $form.find('input[name="parentId"]').val('0');
+    $('select[name="parentSelect"]').val('0');
+    $form.find('input[name="name"]').val('');
+    $form.find('input[name="code"]').val('');
+    $form.find('select[name="type"]').val('menu');
+    $form.find('input[name="sort"]').val('1');
+    $form.find('input[name="status"][value="1"]').prop('checked', true);
+    $form.find('input[name="status"][value="0"]').prop('checked', false);
+    if (defaultValues && typeof defaultValues === 'object') {
+      form.val('permission-form', defaultValues);
+    }
+    form.render();
+  }
 });
 </script>
 

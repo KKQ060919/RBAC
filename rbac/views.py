@@ -706,6 +706,68 @@ class MenuViewSet(viewsets.ModelViewSet):
         
         return success_response(tree)
     
+    @action(methods=['post'], detail=False)
+    def check_permission(self, request):
+        """检查用户是否拥有指定权限码"""
+        permission_code = request.data.get('permission_code', '').strip()
+        if not permission_code:
+            return error_response('权限码不能为空')
+        
+        user = request.user
+        if user.is_superuser:
+            return success_response({'has_permission': True})
+        
+        user_perms = self._get_user_permission_codes(user)
+        has_permission = user_perms['check_function'](permission_code)
+        
+        return success_response({'has_permission': has_permission})
+    
+    def _get_user_permission_codes(self, user):
+        """获取用户权限码集合（支持动态权限码）"""
+        # 1. 获取用户在Permission表中明确定义的权限码
+        explicit_perm_codes = set(
+            Permission.objects.filter(
+                roles__users=user,
+                roles__status=1,
+                status=1
+            ).values_list('code', flat=True)
+        )
+        
+        # 2. 获取用户角色，用于动态权限判断
+        user_roles = user.roles.filter(status=1)
+        
+        # 3. 检查是否有通配符权限（如 admin:*, user:* 等）
+        wildcard_permissions = set()
+        for perm_code in explicit_perm_codes:
+            if perm_code.endswith(':*'):
+                wildcard_permissions.add(perm_code[:-1])  # 去掉 :*
+        
+        # 4. 动态权限码检查函数
+        def has_dynamic_permission(code):
+            # 如果明确定义了该权限，直接返回
+            if code in explicit_perm_codes:
+                return True
+            
+            # 检查通配符权限
+            if ':' in code:
+                prefix = code.split(':')[0]
+                if prefix in wildcard_permissions:
+                    return True
+            
+            # 检查角色级别的动态权限
+            # 如果用户有管理员角色，可以访问所有菜单
+            admin_role_names = ['admin', 'administrator', '管理员', '超级管理员']
+            if user_roles.filter(name__in=admin_role_names).exists():
+                return True
+                
+            return False
+        
+        # 5. 返回权限检查函数和明确权限码
+        return {
+            'explicit_codes': explicit_perm_codes,
+            'check_function': has_dynamic_permission
+        }
+
     @action(methods=['get'], detail=False)
     def user_menus(self, request):
         """获取用户菜单（按权限过滤）"""
@@ -718,34 +780,30 @@ class MenuViewSet(viewsets.ModelViewSet):
             # 根据用户权限过滤：仅返回其拥有对应页面权限的菜单
             # 完全动态：优先使用菜单自身的 permission_code 判定可见性
             # 不再依赖硬编码的 href -> permission 对照
-            # 用户拥有的权限码集合
-            user_perm_codes = set(
-                Permission.objects.filter(
-                    roles__users=user,
-                    roles__status=1,
-                    status=1
-                ).values_list('code', flat=True)
-            )
+            # 用户拥有的权限码集合（包含动态权限码支持）
+            user_perms = self._get_user_permission_codes(user)
+            user_perm_codes = user_perms['explicit_codes']
+            has_permission = user_perms['check_function']
+            
             # 先取所有启用菜单
             all_menus = list(Menu.objects.filter(status=1).order_by('sort', 'id'))
 
-            # 过滤规则：
-            # - 没有 href 的目录菜单先保留，后续若无子节点会被剔除
-            # - 若菜单配置了 permission_code 且用户不具备，则剔除
             def allow(menu: Menu) -> bool:
-                # 优先使用菜单自身绑定的权限码
-                perm_code = (getattr(menu, 'permission_code', '') or '').strip()
-                if perm_code:
-                    return perm_code in user_perm_codes
-
                 href = (menu.href or '').strip()
+
+                # 目录节点处理：不再使用目录权限码做显示门槛，统一放行，最后按是否有可见子节点裁剪
                 if not href:
                     return True
-                # 对未配置 permission_code 的 views/* 页面，默认拒绝，避免绕过
-                if href.startswith('views/'):
-                    return False
-                # 其它非视图链接（外链等）默认放行
-                return True
+
+                # 页面节点处理
+                # 非视图链接（外链等）默认放行；如绑定了权限码则按权限码校验
+                if not href.startswith('views/'):
+                    perm_code = (getattr(menu, 'permission_code', '') or '').strip()
+                    return has_permission(perm_code) if perm_code else True
+
+                # views/* 页面：若自身未配置权限码则默认可见；配置了则按动态权限码校验
+                perm_code = (getattr(menu, 'permission_code', '') or '').strip()
+                return has_permission(perm_code) if perm_code else True
 
             # 建立 id -> menu 映射，便于自底向上补全目录
             menu_by_id = {m.id: m for m in all_menus}
@@ -791,13 +849,9 @@ class MenuViewSet(viewsets.ModelViewSet):
                     menu_map[pid]['children'].append(node)
 
             # 递归剔除没有任何叶子页面的纯空目录
-            # 放宽：对带有 permission_code 的目录即使没有子叶也保留
             def has_visible_leaf(n: dict) -> bool:
-                # 页面叶子：只要存在 href 即可视为可见
+                # 页面叶子：存在 href 即可视为可见
                 if (n.get('href') or '').strip():
-                    return True
-                # 目录节点：若自身绑定了权限码，则保留
-                if (n.get('permission_code') or '').strip():
                     return True
                 # 否则仅当存在可见子节点时保留
                 kept_children = []

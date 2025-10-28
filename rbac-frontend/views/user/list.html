@@ -291,8 +291,8 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
         $('button[lay-filter="user-submit"]').click();
       },
       success: function(){
-        form.val('user-form', {});
-        form.render();
+        // 显式重置，避免弹窗复用导致保留上次编辑值
+        resetUserForm();
       }
     });
   });
@@ -359,6 +359,8 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
           $('button[lay-filter="user-submit"]').click();
         },
         success: function(){
+          // 先清空上一次的表单状态
+          resetUserForm();
           // 优先拉取后端详情，避免列表数据字段不一致
           RBACAPI.getUser(data.id, function(resp){
             var u = resp.data || {};
@@ -429,8 +431,16 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
       }
       
       layer.confirm('确定重置该用户密码为 123456？', function(index){
-        layer.msg('密码重置成功，新密码为：123456');
-        layer.close(index);
+        var loading = layer.load(2);
+        RBACAPI.resetPassword(data.id, function(resp){
+          layer.close(loading);
+          layer.close(index);
+          layer.msg((resp && (resp.msg || (resp.data && resp.data.msg))) || '密码重置成功，新密码为：123456', {icon: 1});
+        }, function(errorMsg){
+          layer.close(loading);
+          layer.close(index);
+          layer.msg(errorMsg || '重置失败', {icon: 2});
+        });
       });
     }
   });
@@ -484,6 +494,8 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
           layer.msg(response.msg || '用户信息修改成功', {icon: 1});
           table.reload('user-table');
           layer.closeAll('page');
+          // 关闭后清空，确保下次打开是干净的
+          resetUserForm();
         },
         function(errorMsg) {
           layer.close(loadIndex);
@@ -498,6 +510,7 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
           layer.msg(response.msg || '用户添加成功', {icon: 1});
           table.reload('user-table');
           layer.closeAll('page');
+          resetUserForm();
         },
         function(errorMsg) {
           layer.close(loadIndex);
@@ -511,6 +524,28 @@ layui.use(['table', 'form', 'layer', 'laydate'], function(){
   
   // 表单渲染
   form.render();
+
+  // 表单重置工具：显式清理所有字段与校验状态
+  function resetUserForm(){
+    var $form = $('#user-form form');
+    if ($form.length && $form[0]) { $form[0].reset(); }
+    $form.find('input[name="id"]').val('');
+    $form.find('input[name="username"]').val('');
+    $form.find('input[name="name"]').val('');
+    $form.find('input[name="email"]').val('');
+    $form.find('input[name="phone"]').val('');
+    // 选择框
+    var $roleSelect = $form.find('select[name="roleIds"]');
+    if ($roleSelect.length) { $roleSelect.val(''); }
+    // 状态单选
+    $form.find('input[name="status"][value="1"]').prop('checked', true);
+    $form.find('input[name="status"][value="0"]').prop('checked', false);
+    // 密码区：默认仅新增显示
+    $('#password-group').show();
+    var $pwd = $form.find('input[name="password"]');
+    $pwd.attr('lay-verify', 'required').val('');
+    form.render();
+  }
 });
 </script>
 

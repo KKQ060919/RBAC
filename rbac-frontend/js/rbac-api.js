@@ -27,8 +27,8 @@ window.RBACAPI = {
       url = base + String(url).replace(/^\//, '');
     }
     
-    // 获取Token
-    var token = localStorage.getItem(RBACConfig.login.tokenKey);
+    // 获取Token（允许显式跳过，比如登录接口）
+    var token = options && options.skipAuth ? null : localStorage.getItem(RBACConfig.login.tokenKey);
     
     // 默认配置
     var ajaxOptions = {
@@ -125,6 +125,7 @@ window.RBACAPI = {
     return this.request({
       url: 'auth/login/',
       method: 'POST',
+      skipAuth: true, // 登录接口不携带旧Token，避免被后端JWT认证拦截
       data: {
         username: username,
         password: password
@@ -546,6 +547,19 @@ window.RBACAPI = {
       url: 'auth/profile/',
       method: 'PUT',
       data: data,
+      success: success,
+      error: error
+    });
+  },
+  
+  /**
+   * 检查用户权限（动态权限码支持）
+   */
+  checkPermission: function(permissionCode, success, error) {
+    return this.request({
+      url: 'menus/check_permission/',
+      method: 'POST',
+      data: { permission_code: permissionCode },
       success: success,
       error: error
     });

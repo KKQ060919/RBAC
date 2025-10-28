@@ -37,7 +37,7 @@ window.RBACAuth = {
     return user.role || null;
   },
   
-  // 检查权限（读取后端返回的权限）
+  // 检查权限（支持动态权限码）
   hasPermission: function(permissionCode) {
     var user = this.getCurrentUser();
     if (!user) return false;
@@ -50,7 +50,30 @@ window.RBACAuth = {
     try {
       var permissions = JSON.parse(localStorage.getItem('rbac_permissions') || '[]');
       if (Array.isArray(permissions)) {
-        return permissions.some(function(p){ return (p && p.code) ? p.code === permissionCode : p === permissionCode; });
+        // 1. 检查明确定义的权限
+        var hasExplicitPermission = permissions.some(function(p){ 
+          return (p && p.code) ? p.code === permissionCode : p === permissionCode; 
+        });
+        if (hasExplicitPermission) return true;
+        
+        // 2. 检查通配符权限（如 user:* 可以匹配 user:list, user:add 等）
+        if (permissionCode.indexOf(':') > -1) {
+          var prefix = permissionCode.split(':')[0];
+          var hasWildcardPermission = permissions.some(function(p){
+            var code = (p && p.code) ? p.code : p;
+            return code === prefix + ':*';
+          });
+          if (hasWildcardPermission) return true;
+        }
+        
+        // 3. 检查管理员角色（从用户信息中获取）
+        if (user.roles && Array.isArray(user.roles)) {
+          var adminRoleNames = ['admin', 'administrator', '管理员', '超级管理员'];
+          var hasAdminRole = user.roles.some(function(role){
+            return adminRoleNames.indexOf(role.name) > -1;
+          });
+          if (hasAdminRole) return true;
+        }
       }
     } catch(e) {}
     return false;
@@ -58,6 +81,29 @@ window.RBACAuth = {
   
   // 不再支持模拟数据角色权限
   getRolePermissions: function(roleCode) { return []; },
+  
+  // 动态权限检查（调用后端API实时验证）
+  checkPermissionAsync: function(permissionCode, callback) {
+    var self = this;
+    
+    // 先进行本地检查
+    if (self.hasPermission(permissionCode)) {
+      callback && callback(true);
+      return;
+    }
+    
+    // 调用后端API进行动态验证
+    rbacApi.checkPermission(permissionCode, function(response) {
+      if (response && response.code === 200) {
+        callback && callback(response.data.has_permission);
+      } else {
+        callback && callback(false);
+      }
+    }, function(error) {
+      console.warn('权限检查失败:', error);
+      callback && callback(false);
+    });
+  },
   
   // 获取用户菜单
   getUserMenus: function() {
@@ -112,7 +158,7 @@ window.RBACAuth = {
     location.href = 'login.html';
   },
   
-  // 检查页面访问权限（改为基于后端返回菜单）
+  // 检查页面访问权限（基于后端返回的可见菜单；目录权限不参与判断）
   checkPagePermission: function(page) {
     if (!this.isLoggedIn()) {
       this.redirectToLogin();
@@ -153,32 +199,21 @@ window.RBACAuth = {
     // 允许 dashboard 和 profile/*
     if (page === 'dashboard' || page.indexOf('profile/') === 0) return true;
 
-    // 动态：从本地菜单中解析当前页面所需的 permission_code 并校验
+    // 动态：仅判断目标路由是否存在于后端返回的菜单中（后端已按叶子页面权限过滤）
     try {
       var menus = JSON.parse(localStorage.getItem('rbac_menus') || '[]');
-      var requiredCode = null;
       var allowed = false;
       var visit = function(list){
         for (var i = 0; i < list.length; i++) {
           var m = list[i];
-          var href = normalize(m.href);
-          if (href && href === page) {
-            // 命中页面节点：若带有 permission_code 则按权限校验
-            requiredCode = (m.permission_code || '').trim();
-            if (requiredCode) {
-              allowed = RBACAuth.hasPermission(requiredCode);
-            } else {
-              // 未配置权限码的纯页面（不建议）默认允许
-              allowed = true;
-            }
-            return;
-          }
-          if (m.children && m.children.length) visit(m.children);
+          var href = normalize(m && m.href);
+          if (href && href === page) { allowed = true; return; }
+          if (m && m.children && m.children.length) { visit(m.children); }
           if (allowed) return;
         }
       };
       visit(menus || []);
-      try { console.log('[RBAC] menu-derived check:', { page: page, required: requiredCode, allowed: allowed }); } catch(e){}
+      try { console.log('[RBAC] menu-presence check:', { page: page, allowed: allowed }); } catch(e){}
       if (!allowed) {
         layui.layer && layui.layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2});
       }

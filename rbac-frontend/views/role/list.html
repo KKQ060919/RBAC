@@ -204,8 +204,7 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
         $('button[lay-filter="role-submit"]').click();
       },
       success: function(){
-        form.val('role-form', {});
-        form.render();
+        resetRoleForm();
       }
     });
   });
@@ -257,14 +256,13 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
           $('button[lay-filter="role-submit"]').click();
         },
         success: function(){
-          form.val('role-form', {
+          resetRoleForm({
             id: data.id,
             name: data.name,
             code: data.code,
             description: data.description,
             status: data.status
           });
-          form.render();
         }
       });
     } else if(obj.event === 'del'){
@@ -444,12 +442,14 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
         layer.msg('角色信息修改成功', {icon: 1});
         table.reload('role-table');
         layer.closeAll();
+        resetRoleForm();
       }, function(err){ layer.msg(err || '修改失败', {icon: 2}); });
     } else {
       RBACAPI.createRole(payload, function(){
         layer.msg('角色添加成功', {icon: 1});
         table.reload('role-table');
         layer.closeAll();
+        resetRoleForm();
       }, function(err){ layer.msg(err || '添加失败', {icon: 2}); });
     }
     return false;
@@ -457,6 +457,22 @@ layui.use(['table', 'form', 'layer', 'tree'], function(){
   
   // 表单渲染
   form.render();
+
+  // 显式重置角色表单，避免 layer 弹窗复用导致脏值残留
+  function resetRoleForm(defaultValues){
+    var $form = $('#role-form form');
+    if ($form.length && $form[0]) { $form[0].reset(); }
+    $form.find('input[name="id"]').val('');
+    $form.find('input[name="name"]').val('');
+    $form.find('input[name="code"]').val('');
+    $form.find('textarea[name="description"]').val('');
+    $form.find('input[name="status"][value="1"]').prop('checked', true);
+    $form.find('input[name="status"][value="0"]').prop('checked', false);
+    if (defaultValues && typeof defaultValues === 'object') {
+      form.val('role-form', defaultValues);
+    }
+    form.render();
+  }
 });
 </script>
 

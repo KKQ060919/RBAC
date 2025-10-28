@@ -81,14 +81,14 @@
 
 <!-- 菜单编辑弹窗 -->
 <div id="menu-form" style="display: none; padding: 20px;">
-  <form class="layui-form" lay-filter="menu-form">
-    <input type="hidden" name="id">
-    <input type="hidden" name="parentId" value="0">
+  <form class="layui-form" lay-filter="menu-form" autocomplete="off">
+    <input type="hidden" name="menu_id">
+    <input type="hidden" name="menu_parentId" value="0">
     
     <div class="layui-form-item">
       <label class="layui-form-label">上级菜单</label>
       <div class="layui-input-block">
-        <select name="parentSelect" lay-search>
+        <select name="menu_parentSelect" lay-search>
           <option value="0">顶级菜单</option>
         </select>
       </div>
@@ -99,7 +99,7 @@
         <div class="layui-form-item">
           <label class="layui-form-label">菜单名称 <span style="color: red;">*</span></label>
           <div class="layui-input-block">
-            <input type="text" name="title" lay-verify="required" placeholder="请输入菜单名称" autocomplete="off" class="layui-input">
+            <input type="text" name="menu_title" lay-verify="required" placeholder="请输入菜单名称" autocomplete="off" class="layui-input">
           </div>
         </div>
       </div>
@@ -107,7 +107,7 @@
         <div class="layui-form-item">
           <label class="layui-form-label">排序</label>
           <div class="layui-input-block">
-            <input type="number" name="sort" placeholder="排序" autocomplete="off" class="layui-input" value="1">
+            <input type="number" name="menu_sort" placeholder="排序" autocomplete="off" class="layui-input" value="1">
           </div>
         </div>
       </div>
@@ -118,7 +118,7 @@
         <div class="layui-form-item">
           <label class="layui-form-label">菜单图标</label>
           <div class="layui-input-block">
-            <input type="text" name="icon" placeholder="如：layui-icon-home" autocomplete="off" class="layui-input">
+            <input type="text" name="menu_icon" placeholder="如：layui-icon-home" autocomplete="off" class="layui-input">
             <div style="margin-top: 5px; font-size: 12px; color: #999;">
               常用图标：layui-icon-home、layui-icon-user、layui-icon-set、layui-icon-auz
             </div>
@@ -129,7 +129,7 @@
         <div class="layui-form-item">
           <label class="layui-form-label">权限代码</label>
           <div class="layui-input-block">
-            <input type="text" name="permission_code" placeholder="如：user:list（可为空）" autocomplete="off" class="layui-input">
+            <input type="text" name="menu_permission_code" placeholder="如：user:list（可为空）" autocomplete="off" class="layui-input">
             <div style="margin-top: 5px; font-size: 12px; color: #999;">绑定后端权限码，授予该权限的用户可见；为空则按固定映射判断</div>
           </div>
         </div>
@@ -138,8 +138,8 @@
         <div class="layui-form-item">
           <label class="layui-form-label">状态</label>
           <div class="layui-input-block">
-            <input type="radio" name="status" value="1" title="启用" checked>
-            <input type="radio" name="status" value="0" title="禁用">
+            <input type="radio" name="menu_status" value="1" title="启用" checked>
+            <input type="radio" name="menu_status" value="0" title="禁用">
           </div>
         </div>
       </div>
@@ -148,7 +148,7 @@
     <div class="layui-form-item">
       <label class="layui-form-label">菜单链接</label>
       <div class="layui-input-block">
-        <input type="text" name="href" placeholder="如：user/list（可为空）" autocomplete="off" class="layui-input">
+        <input type="text" name="menu_href" placeholder="如：user/list（可为空）" autocomplete="off" class="layui-input">
         <div style="margin-top: 5px; font-size: 12px; color: #999;">
           如果是目录类型菜单可以为空，页面类型菜单需要填写具体路径
         </div>
@@ -290,7 +290,7 @@ layui.use(['table', 'form', 'layer'], function(){
     
     var currentTree = buildTreeData(menuData || []);
     addOptions(currentTree, 0);
-    $('select[name="parentSelect"]').html(options);
+    $('select[name="menu_parentSelect"]').html(options);
     form.render('select');
   }
   
@@ -317,11 +317,35 @@ layui.use(['table', 'form', 'layer'], function(){
     return false;
   });
   
+  // 重置表单，避免弹窗复用导致回显上一次填写的内容
+  function resetMenuForm(defaultValues){
+    var $form = $('#menu-form form');
+    // 统一通过 layui 的 form.val 赋值，避免 reset 与浏览器自动填充的干扰
+    var values = {
+      menu_id: '',
+      menu_parentId: '0',
+      menu_parentSelect: '0',
+      menu_title: '',
+      menu_icon: '',
+      menu_href: '',
+      menu_permission_code: '',
+      menu_sort: '1',
+      menu_status: '1'
+    };
+    if (defaultValues && typeof defaultValues === 'object') {
+      for (var k in defaultValues) { if (Object.prototype.hasOwnProperty.call(defaultValues, k)) { values[k] = defaultValues[k]; } }
+    }
+    form.val('menu-form', values);
+    form.render();
+  }
+  
   // 新增菜单
   $('#add-menu').on('click', function(){
     if (!RBACAuth.hasPermission('menu:add')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
     initParentOptions();
-    
+    // 先重置，再打开，避免弹窗初显时出现上次输入值
+    resetMenuForm();
+
     layer.open({
       type: 1,
       title: '新增菜单',
@@ -332,8 +356,8 @@ layui.use(['table', 'form', 'layer'], function(){
         $('button[lay-filter="menu-submit"]').click();
       },
       success: function(){
-        form.val('menu-form', {});
-        form.render();
+        // 再次重置，避免弹窗挂载后被浏览器/插件自动回填
+        resetMenuForm();
       }
     });
   });
@@ -350,7 +374,19 @@ layui.use(['table', 'form', 'layer'], function(){
     if(obj.event === 'edit'){
       if (!RBACAuth.hasPermission('menu:edit')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
       initParentOptions(data.id);
-      
+
+      // 先重置并写入当前数据，再打开
+      resetMenuForm({
+        menu_id: data.id,
+        menu_parentSelect: data.parent_id,
+        menu_title: data.title,
+        menu_icon: data.icon,
+        menu_href: data.href,
+        menu_permission_code: data.permission_code,
+        menu_sort: data.sort,
+        menu_status: data.status
+      });
+
       layer.open({
         type: 1,
         title: '编辑菜单',
@@ -359,26 +395,15 @@ layui.use(['table', 'form', 'layer'], function(){
         btn: ['确认保存', '取消'],
         yes: function(){
           $('button[lay-filter="menu-submit"]').click();
-        },
-        success: function(){
-          form.val('menu-form', {});
-          form.val('menu-form', {
-            id: data.id,
-            parentSelect: data.parent_id,
-            title: data.title,
-            icon: data.icon,
-            href: data.href,
-            permission_code: data.permission_code,
-            sort: data.sort,
-            status: data.status
-          });
-          form.render();
         }
       });
     } else if(obj.event === 'addChild'){
       if (!RBACAuth.hasPermission('menu:add')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
       initParentOptions();
-      
+
+      // 先重置并设置上级菜单，再打开
+      resetMenuForm({ menu_parentSelect: data.id });
+
       layer.open({
         type: 1,
         title: '添加子菜单',
@@ -389,9 +414,8 @@ layui.use(['table', 'form', 'layer'], function(){
           $('button[lay-filter="menu-submit"]').click();
         },
         success: function(){
-          form.val('menu-form', {});
-          form.val('menu-form', { parentSelect: data.id });
-          form.render();
+          // 再次重置并保持上级选择，避免自动回填
+          resetMenuForm({ menu_parentSelect: data.id });
         }
       });
     } else if(obj.event === 'viewChildren'){
@@ -454,27 +478,25 @@ layui.use(['table', 'form', 'layer'], function(){
       if (!RBACAuth.hasPermission('menu:edit')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
       initParentOptions(data.id);
 
+      // 先重置并写入当前数据，再打开
+      resetMenuForm({
+        menu_id: data.id,
+        menu_parentSelect: data.parent_id,
+        menu_title: data.title,
+        menu_icon: data.icon,
+        menu_href: data.href,
+        menu_permission_code: data.permission_code,
+        menu_sort: data.sort,
+        menu_status: data.status
+      });
+
       layer.open({
         type: 1,
         title: '编辑菜单',
         content: $('#menu-form'),
         area: ['550px', '450px'],
         btn: ['确认保存', '取消'],
-        yes: function(){ $('button[lay-filter="menu-submit"]').click(); },
-        success: function(){
-          form.val('menu-form', {});
-          form.val('menu-form', {
-            id: data.id,
-            parentSelect: data.parent_id,
-            title: data.title,
-            icon: data.icon,
-            href: data.href,
-            permission_code: data.permission_code,
-            sort: data.sort,
-            status: data.status
-          });
-          form.render();
-        }
+        yes: function(){ $('button[lay-filter="menu-submit"]').click(); }
       });
     } else if (obj.event === 'del') {
       if (!RBACAuth.hasPermission('menu:delete')) { layer.msg('您没有权限访问，请联系管理员开通权限~', {icon: 2}); return; }
@@ -520,17 +542,17 @@ layui.use(['table', 'form', 'layer'], function(){
     var field = data.field;
     
     var payload = {
-      parent_id: parseInt(field.parentSelect),
-      title: field.title,
-      icon: field.icon,
-      href: field.href,
-      permission_code: field.permission_code,
-      sort: parseInt(field.sort),
-      status: parseInt(field.status)
+      parent_id: parseInt(field.menu_parentSelect),
+      title: field.menu_title,
+      icon: field.menu_icon,
+      href: field.menu_href,
+      permission_code: field.menu_permission_code,
+      sort: parseInt(field.menu_sort),
+      status: parseInt(field.menu_status)
     };
-    if (field.id) {
+    if (field.menu_id) {
       if (RBACAPI.updateMenu) {
-        RBACAPI.updateMenu(field.id, payload, function(){
+        RBACAPI.updateMenu(field.menu_id, payload, function(){
           layer.msg('菜单信息修改成功');
           RBACAPI.getMenuList({ page_size: 1000 }, function(resp){ menuData = resp.data || resp.results || []; renderTable(menuData); });
           layer.closeAll();
